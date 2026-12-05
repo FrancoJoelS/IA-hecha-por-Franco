@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IA hecha por Franco</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+</head>
+<body>
+  <div class="app">
+    <div id="loginBox" class="login-box">
+      <h1>IA hecha por Franco</h1>
+      <p class="sub">Crea una cuenta con cualquier correo o inicia sesión para usar la IA.</p>
+
+      <div class="auth-tabs">
+        <button id="tabLogin" type="button" class="active-tab">Iniciar sesión</button>
+        <button id="tabRegister" type="button">Crear cuenta</button>
+      </div>
+
+      <div id="registerFields" style="display: none;">
+        <input type="text" id="authNombre" placeholder="Tu nombre (opcional)" />
+      </div>
+      <input type="email" id="authEmail" placeholder="correo@ejemplo.com" />
+      <input type="password" id="authPassword" placeholder="Contraseña (mín. 4 caracteres)" />
+      <button id="authSubmitBtn" type="button">Entrar</button>
+      <div id="authStatus" class="estado"></div>
+    </div>
+
+    <div id="mainApp" style="display: none;">
+      <div class="topbar">
+        <div>
+          <h1>IA hecha por Franco</h1>
+          <span id="userBadge" class="user-badge"></span>
+        </div>
+        <button id="logoutBtn" type="button">Cerrar sesión</button>
+      </div>
+
+      <p class="sub">Sube un archivo, genera preguntas o envía tu prompt y descarga el resultado.</p>
+
+      <div class="archivo-box">
+        <label for="fileInput">Subir archivo:</label>
+        <input type="file" id="fileInput" accept=".txt,.md,.csv,.json,.pdf,.docx" />
+        <span id="fileInfo" class="archivo-info">Ningún archivo cargado</span>
+      </div>
+
+      <textarea id="prompt" placeholder="Ejemplo: dame 20 preguntas sobre el documento, o escribe tu consulta..."></textarea>
+
+      <div class="controles">
+        <button id="sendBtn" type="button">Enviar</button>
+        <button id="questionsBtn" type="button">Generar preguntas</button>
+
+        <select id="formatSelect" title="Formato de descarga">
+          <option value="pdf">PDF (.pdf)</option>
+          <option value="docx">Word (.docx)</option>
+          <option value="xlsx">Excel (.xlsx)</option>
+          <option value="txt">Texto (.txt)</option>
+          <option value="md">Markdown (.md)</option>
+        </select>
+
+        <button id="downloadBtn" type="button">Descargar</button>
+      </div>
+
+      <div id="status" class="estado">Estado: Listo</div>
+      <div id="response" class="respuesta">Aquí aparecerá la respuesta de la IA.</div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

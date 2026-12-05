@@ -1,0 +1,184 @@
+* {
+  box-sizing: border-box;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+body {
+  margin: 0;
+  padding: 20px;
+  background: #0f172a;
+  color: #f8fafc;
+  display: flex;
+  justify-content: center;
+}
+
+.app {
+  width: 100%;
+  max-width: 780px;
+  background: #1e293b;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  padding: 24px;
+}
+
+h1 {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+}
+
+.sub {
+  margin: 0 0 18px;
+  color: #94a3b8;
+  font-size: 0.95rem;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.user-badge {
+  font-size: 0.85rem;
+  color: #38bdf8;
+}
+
+.auth-tabs {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.auth-tabs button {
+  flex: 1;
+  background: #0f172a;
+  color: #cbd5e1;
+  border: 1px solid #475569;
+}
+
+.auth-tabs button.active-tab {
+  background: #3b82f6;
+  color: #ffffff;
+  border-color: #3b82f6;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="password"] {
+  width: 100%;
+  padding: 11px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 0.95rem;
+}
+
+.archivo-box {
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #0f172a;
+  border: 1px dashed #475569;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.archivo-box label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.archivo-info {
+  font-size: 0.85rem;
+  color: #94a3b8;
+}
+
+textarea {
+  width: 100%;
+  min-height: 120px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 1rem;
+  resize: vertical;
+}
+
+.controles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+  align-items: center;
+}
+
+button,
+select {
+  padding: 10px 16px;
+  border-radius: 8px;
+  border: none;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+#authSubmitBtn,
+#sendBtn {
+  background: #3b82f6;
+  color: #ffffff;
+}
+
+#questionsBtn {
+  background: #8b5cf6;
+  color: #ffffff;
+}
+
+#logoutBtn {
+  background: #334155;
+  color: #f8fafc;
+}
+
+select {
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid #475569;
+  cursor: pointer;
+}
+
+#downloadBtn {
+  background: #10b981;
+  color: #06281e;
+}
+
+.estado {
+  margin-top: 14px;
+  font-size: 0.9rem;
+  color: #cbd5e1;
+}
+
+.respuesta {
+  margin-top: 10px;
+  padding: 16px;
+  min-height: 160px;
+  border-radius: 8px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}s
