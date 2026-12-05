@@ -9,11 +9,16 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 const AUTH_SECRET = process.env.AUTH_SECRET || 'clave-secreta-por-defecto-franco';
 const USERS_FILE = path.join(__dirname, 'usuarios.json');
-const PUBLIC_DIR = path.join(__dirname, 'public');
 
 app.use(cors());
 app.use(express.json());
-app.use(express.static(PUBLIC_DIR));
+
+// Servir archivos estáticos desde la raíz (index.html, app.js, styles.css)
+app.use(express.static(__dirname));
+
+app.get('/', (req, res) => {
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
 
 function leerUsuarios() {
   if (!fs.existsSync(USERS_FILE)) {
@@ -154,7 +159,7 @@ app.post('/api/login', (req, res) => {
 
 app.post('/api/chat', exigirLogin, async (req, res) => {
   try {
-    const { prompt } = req.body;
+    const { prompt } = req.body || {};
 
     if (!prompt || !prompt.trim()) {
       return res.status(400).json({ error: 'Escribe un prompt antes de enviar.' });
@@ -162,10 +167,10 @@ app.post('/api/chat', exigirLogin, async (req, res) => {
 
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      return res.status(500).json({ error: 'Falta GEMINI_API_KEY en el archivo .env.' });
+      return res.status(500).json({ error: 'Falta GEMINI_API_KEY en el entorno del servidor.' });
     }
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
 
     const apiResponse = await fetch(url, {
       method: 'POST',
@@ -199,5 +204,5 @@ app.post('/api/chat', exigirLogin, async (req, res) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Servidor corriendo en http://localhost:${PORT}`);
+  console.log(`Servidor corriendo en puerto ${PORT}`);
 });
