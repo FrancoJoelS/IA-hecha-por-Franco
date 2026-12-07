@@ -1,12 +1,19 @@
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js/+esm';
+
+const SUPABASE_URL = 'https://zivloatnkxfrqftmescr.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_rltlFWAQo_zAmEd4lg8avQ_8dLOTCh-';
+const BUCKET_NAME = 'descargas';
 const API_URL = '/api/chat';
-const BASE_AUTH_URL = '/api';
+
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 if (window.pdfjsLib) {
   pdfjsLib.GlobalWorkerOptions.workerSrc =
     'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
 
-let authToken = localStorage.getItem('franco_ia_token') || '';
+let authToken = '';
+let usuarioActual = null;
 let modoAuth = 'login';
 let contenidoArchivo = '';
 let nombreArchivoActual = '';
@@ -34,19 +41,48 @@ const downloadBtn = document.getElementById('downloadBtn');
 const statusEl = document.getElementById('status');
 const responseEl = document.getElementById('response');
 
-function actualizarVistaAuth() {
-  const correo = localStorage.getItem('franco_ia_email') || '';
-  const nombre = localStorage.getItem('franco_ia_nombre') || correo;
+const refreshDownloadsBtn = document.getElementById('refreshDownloadsBtn');
+const sharedDownloadsList = document.getElementById('sharedDownloadsList');
 
-  if (authToken) {
+async function guardarUsuarioEnDatabase(user) {
+  if (!user) return;
+  const { error } = await supabase.from('usuarios').upsert({
+    id: user.id,
+    email: user.email,
+    nombre: user.user_metadata?.nombre || null,
+    ultimo_acceso: new Date().toISOString(),
+  });
+  if (error) {
+    console.error('Error guardando usuario en Database:', error.message);
+  }
+}
+
+function actualizarVistaAuth() {
+  if (usuarioActual) {
     loginBox.style.display = 'none';
     mainApp.style.display = 'block';
+    const correo = usuarioActual.email || '';
+    const nombre = usuarioActual.user_metadata?.nombre || correo;
     if (userBadge) userBadge.textContent = `${nombre} (${correo})`;
+    cargarArchivosCompartidos();
   } else {
     loginBox.style.display = 'block';
     mainApp.style.display = 'none';
+    if (userBadge) userBadge.textContent = '';
+    if (sharedDownloadsList) {
+      sharedDownloadsList.textContent = 'Inicia sesión para ver los archivos compartidos.';
+    }
   }
 }
+
+supabase.auth.onAuthStateChange(async (_event, session) => {
+  usuarioActual = session?.user || null;
+  authToken = session?.access_token || '';
+  if (usuarioActual) {
+    await guardarUsuarioEnDatabase(usuarioActual);
+  }
+  actualizarVistaAuth();
+});
 
 tabLogin.addEventListener('click', () => {
   modoAuth = 'login';
@@ -80,24 +116,29 @@ authSubmitBtn.addEventListener('click', async () => {
   authStatus.textContent = modoAuth === 'register' ? 'Creando cuenta...' : 'Iniciando sesión...';
 
   try {
-    const endpoint = modoAuth === 'register' ? '/register' : '/login';
-    const body = modoAuth === 'register' ? { nombre, email, password } : { email, password };
-
-    const res = await fetch(`${BASE_AUTH_URL}${endpoint}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Error de autenticación');
-
-    authToken = data.token;
-    localStorage.setItem('franco_ia_token', authToken);
-    localStorage.setItem('franco_ia_email', data.usuario.email);
-    localStorage.setItem('franco_ia_nombre', data.usuario.nombre);
-    authStatus.textContent = '';
-    actualizarVistaAuth();
+    if (modoAuth === 'register') {
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { nombre } },
+      });
+      if (error) throw error;
+      if (data.user) {
+        await guardarUsuarioEnDatabase(data.user);
+      }
+      if (!data.session) {
+        authStatus.textContent = 'Cuenta creada. Revisa tu correo o inicia sesión.';
+      } else {
+        authStatus.textContent = '';
+      }
+    } else {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      if (data.user) {
+        await guardarUsuarioEnDatabase(data.user);
+      }
+      authStatus.textContent = '';
+    }
   } catch (err) {
     authStatus.textContent = `Error: ${err.message}`;
   } finally {
@@ -105,12 +146,8 @@ authSubmitBtn.addEventListener('click', async () => {
   }
 });
 
-logoutBtn.addEventListener('click', () => {
-  authToken = '';
-  localStorage.removeItem('franco_ia_token');
-  localStorage.removeItem('franco_ia_email');
-  localStorage.removeItem('franco_ia_nombre');
-  actualizarVistaAuth();
+logoutBtn.addEventListener('click', async () => {
+  await supabase.auth.signOut();
 });
 
 async function extraerTextoPDF(file) {
@@ -179,24 +216,31 @@ async function enviarConsulta(textoPrompt, mensajeEstado) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${authToken}`,
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       },
       body: JSON.stringify({ prompt: textoPrompt }),
     });
 
     if (res.status === 401) {
-      authToken = '';
-      localStorage.removeItem('franco_ia_token');
-      actualizarVistaAuth();
+      await supabase.auth.signOut();
       throw new Error('Sesión expirada. Inicia sesión de nuevo.');
     }
 
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Error en la respuesta del servidor');
+    const rawText = await res.text();
+    let data = {};
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Respuesta no válida del servidor (${res.status})`);
+      }
     }
 
-    responseEl.textContent = data.reply;
+    if (!res.ok) {
+      throw new Error(data.error || `Error en el servidor (${res.status})`);
+    }
+
+    responseEl.textContent = data.reply || 'Sin respuesta de la IA.';
     statusEl.textContent = 'Estado: Respuesta lista';
   } catch (err) {
     responseEl.textContent = `Error: ${err.message}`;
@@ -215,10 +259,10 @@ sendBtn.addEventListener('click', () => {
   }
 
   const textoFinal = contenidoArchivo
-    ? `${instruccion || 'Analiza y resume el contenido del siguiente archivo:'}\n\n--- CONTENIDO DE ${nombreArchivoActual || 'ARCHIVO'} ---\n${contenidoArchivo.slice(0, 80000)}`
+    ? `${instruccion || 'Analiza y resume el contenido del siguiente archivo:'}\n\n--- CONTENIDO DEL ARCHIVO (${nombreArchivoActual}) ---\n${contenidoArchivo}`
     : instruccion;
 
-  enviarConsulta(textoFinal, 'Consultando a Google AI Studio...');
+  enviarConsulta(textoFinal, 'Consultando a IA...');
 });
 
 questionsBtn.addEventListener('click', () => {
@@ -228,135 +272,183 @@ questionsBtn.addEventListener('click', () => {
     return;
   }
 
-  const matchCantidad = instruccion.match(/\b(\d{1,3})\b/);
-  const cantidad = matchCantidad
-    ? Math.min(Math.max(parseInt(matchCantidad[1], 10), 1), 100)
-    : 8;
+  const textoFinal = contenidoArchivo
+    ? `Genera preguntas claras y útiles basadas en este archivo (${nombreArchivoActual}). ${instruccion}\n\n${contenidoArchivo}`
+    : `Genera preguntas claras y útiles sobre: ${instruccion}`;
 
-  const base = contenidoArchivo
-    ? `Basándote en el siguiente documento (${nombreArchivoActual || 'archivo'}):\n\n${contenidoArchivo.slice(0, 80000)}`
-    : `Sobre el siguiente tema: "${instruccion}"`;
-
-  const extra = instruccion ? `\n\nInstrucción del usuario: ${instruccion}` : '';
-
-  const promptPreguntas = `${base}${extra}\n\nGenera exactamente ${cantidad} preguntas claras, variadas y bien estructuradas para estudiar y evaluar comprensión, numeradas del 1 al ${cantidad}, e incluye sus respuestas al final.`;
-
-  enviarConsulta(promptPreguntas, `Generando ${cantidad} preguntas...`);
+  enviarConsulta(textoFinal, 'Generando preguntas...');
 });
 
-function guardarBlob(blob, nombreArchivo) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = nombreArchivo;
-  a.click();
-  URL.revokeObjectURL(url);
+function generarBlobDesdeRespuesta(texto, formato) {
+  const baseNombre = nombreArchivoActual
+    ? nombreArchivoActual.replace(/\.[^/.]+$/, '')
+    : 'respuesta_ia_franco';
+
+  if (formato === 'pdf' && window.jspdf?.jsPDF) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    const lineas = doc.splitTextToSize(texto, 180);
+    doc.text(lineas, 15, 20);
+    return {
+      nombreArchivo: `${baseNombre}.pdf`,
+      blob: doc.output('blob'),
+    };
+  }
+
+  if (formato === 'xlsx' && window.XLSX) {
+    const filas = texto.split('\n').map((linea) => [linea]);
+    const ws = XLSX.utils.aoa_to_sheet(filas);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Respuesta');
+    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    return {
+      nombreArchivo: `${baseNombre}.xlsx`,
+      blob: new Blob([wbout], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      }),
+    };
+  }
+
+  if (formato === 'docx' && window.docx) {
+    const { Document, Packer, Paragraph } = window.docx;
+    const parrafos = texto
+      .split('\n')
+      .filter((l) => l.trim() !== '')
+      .map((l) => new Paragraph(l));
+    const doc = new Document({
+      sections: [{ children: parrafos.length ? parrafos : [new Paragraph(texto)] }],
+    });
+    return Packer.toBlob(doc).then((blob) => ({
+      nombreArchivo: `${baseNombre}.docx`,
+      blob,
+    }));
+  }
+
+  const ext = formato === 'md' ? 'md' : 'txt';
+  const mime = formato === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
+  return {
+    nombreArchivo: `${baseNombre}.${ext}`,
+    blob: new Blob([texto], { type: mime }),
+  };
 }
 
 downloadBtn.addEventListener('click', async () => {
-  const contenido = responseEl.textContent.trim();
-  if (
-    !contenido ||
-    contenido === 'Aquí aparecerá la respuesta de la IA.' ||
-    contenido === 'Esperando respuesta...'
-  ) {
+  const texto = responseEl.textContent.trim();
+  if (!texto || texto === 'Aquí aparecerá la respuesta de la IA.') {
     statusEl.textContent = 'Estado: No hay respuesta para descargar.';
     return;
   }
 
-  const formato = formatSelect.value;
-  const baseNombre = nombreArchivoActual
-    ? `preguntas-${nombreArchivoActual.replace(/\.[^/.]+$/, '')}`
-    : 'respuesta-ia-franco';
+  if (!usuarioActual) {
+    statusEl.textContent = 'Estado: Inicia sesión primero.';
+    return;
+  }
+
+  downloadBtn.disabled = true;
+  statusEl.textContent = 'Estado: Guardando archivo en la base de datos...';
 
   try {
-    if (formato === 'pdf') {
-      const { jsPDF } = window.jspdf;
-      const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-      const margen = 15;
-      const anchoUtil = 180;
+    const formato = formatSelect.value;
+    const { nombreArchivo, blob } = await generarBlobDesdeRespuesta(texto, formato);
 
-      doc.setFontSize(14);
-      doc.text('IA hecha por Franco - Preguntas y Respuestas', margen, 18);
+    const safeName = nombreArchivo.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const storagePath = `${usuarioActual.id}/${Date.now()}_${safeName}`;
 
-      doc.setFontSize(11);
-      const lineas = doc.splitTextToSize(contenido, anchoUtil);
-      let y = 28;
-
-      lineas.forEach((linea) => {
-        if (y > 280) {
-          doc.addPage();
-          y = 20;
-        }
-        doc.text(linea, margen, y);
-        y += 6;
+    // 1. Subir archivo a Supabase Storage
+    const { error: uploadError } = await supabase.storage
+      .from(BUCKET_NAME)
+      .upload(storagePath, blob, {
+        contentType: blob.type || 'application/octet-stream',
+        upsert: false,
       });
+    if (uploadError) throw new Error(`Storage: ${uploadError.message}`);
 
-      doc.save(`${baseNombre}.pdf`);
-    } else if (formato === 'docx') {
-      const { Document, Packer, Paragraph, TextRun } = window.docx;
-      const parrafos = contenido.split('\n').map(
-        (linea) =>
-          new Paragraph({
-            children: [new TextRun(linea)],
-          })
-      );
+    // 2. Registrar en tabla archivos_descargados
+    const { error: dbError } = await supabase.from('archivos_descargados').insert({
+      nombre_archivo: nombreArchivo,
+      formato,
+      storage_path: storagePath,
+      usuario_email: usuarioActual.email,
+      usuario_nombre: usuarioActual.user_metadata?.nombre || null,
+      user_id: usuarioActual.id,
+    });
+    if (dbError) throw new Error(`Base de datos: ${dbError.message}`);
 
-      const doc = new Document({
-        sections: [
-          {
-            children: [
-              new Paragraph({
-                children: [
-                  new TextRun({
-                    text: 'IA hecha por Franco',
-                    bold: true,
-                    size: 28,
-                  }),
-                ],
-              }),
-              new Paragraph({ text: '' }),
-              ...parrafos,
-            ],
-          },
-        ],
-      });
+    // 3. Descargar en el navegador
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nombreArchivo;
+    a.click();
+    URL.revokeObjectURL(url);
 
-      const blob = await Packer.toBlob(doc);
-      guardarBlob(blob, `${baseNombre}.docx`);
-    } else if (formato === 'xlsx') {
-      const filas = contenido
-        .split('\n')
-        .filter((l) => l.trim() !== '')
-        .map((linea) => {
-          if (linea.includes('|')) {
-            return linea
-              .split('|')
-              .map((c) => c.trim())
-              .filter((c, i, arr) => !(i === 0 && c === '') && !(i === arr.length - 1 && c === ''));
-          }
-          return [linea];
-        });
-
-      const wb = XLSX.utils.book_new();
-      const ws = XLSX.utils.aoa_to_sheet([['IA hecha por Franco'], ...filas]);
-      XLSX.utils.book_append_sheet(wb, ws, 'Preguntas');
-      XLSX.writeFile(wb, `${baseNombre}.xlsx`);
-    } else if (formato === 'md') {
-      const blob = new Blob([`# IA hecha por Franco\n\n${contenido}`], {
-        type: 'text/markdown;charset=utf-8',
-      });
-      guardarBlob(blob, `${baseNombre}.md`);
-    } else {
-      const blob = new Blob([contenido], { type: 'text/plain;charset=utf-8' });
-      guardarBlob(blob, `${baseNombre}.txt`);
-    }
-
-    statusEl.textContent = `Estado: Descargado en formato .${formato}`;
+    // 4. Actualizar lista visible para todos los usuarios
+    await cargarArchivosCompartidos();
+    statusEl.textContent = `Estado: "${nombreArchivo}" guardado y descargado.`;
   } catch (err) {
-    console.error(err);
-    statusEl.textContent = `Estado: Error al generar el archivo .${formato}`;
+    console.error('Error al guardar:', err);
+    statusEl.textContent = `Estado: Error al guardar (${err.message})`;
+  } finally {
+    downloadBtn.disabled = false;
   }
 });
 
-actualizarVistaAuth();
+async function cargarArchivosCompartidos() {
+  if (!sharedDownloadsList) return;
+  sharedDownloadsList.textContent = 'Cargando archivos...';
+
+  const { data, error } = await supabase
+    .from('archivos_descargados')
+    .select('*')
+    .order('creado_en', { ascending: false })
+    .limit(50);
+
+  if (error) {
+    sharedDownloadsList.textContent = `Error al cargar lista: ${error.message}`;
+    return;
+  }
+
+  if (!data || data.length === 0) {
+    sharedDownloadsList.textContent = 'Aún no hay archivos descargados.';
+    return;
+  }
+
+  sharedDownloadsList.innerHTML = '';
+  data.forEach((item) => {
+    const fila = document.createElement('div');
+    fila.style.padding = '8px 0';
+    fila.style.borderBottom = '1px solid rgba(255,255,255,0.1)';
+
+    const autor = item.usuario_nombre
+      ? `${item.usuario_nombre} (${item.usuario_email})`
+      : item.usuario_email;
+    const fecha = new Date(item.creado_en).toLocaleString('es-EC');
+
+    const detalle = document.createElement('div');
+    detalle.textContent = `${item.nombre_archivo} — Descargado por ${autor} (${fecha})`;
+
+    const btnDescargar = document.createElement('button');
+    btnDescargar.type = 'button';
+    btnDescargar.textContent = 'Descargar este archivo';
+    btnDescargar.style.marginTop = '4px';
+    btnDescargar.addEventListener('click', async () => {
+      const { data: signed, error: signErr } = await supabase.storage
+        .from(BUCKET_NAME)
+        .createSignedUrl(item.storage_path, 120);
+
+      if (signErr) {
+        alert(`No se pudo descargar: ${signErr.message}`);
+        return;
+      }
+      window.open(signed.signedUrl, '_blank', 'noopener,noreferrer');
+    });
+
+    fila.appendChild(detalle);
+    fila.appendChild(btnDescargar);
+    sharedDownloadsList.appendChild(fila);
+  });
+}
+
+if (refreshDownloadsBtn) {
+  refreshDownloadsBtn.addEventListener('click', cargarArchivosCompartidos);
+}

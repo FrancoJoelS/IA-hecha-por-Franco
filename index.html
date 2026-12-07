@@ -25,6 +25,7 @@
       <div id="registerFields" style="display: none;">
         <input type="text" id="authNombre" placeholder="Tu nombre (opcional)" />
       </div>
+
       <input type="email" id="authEmail" placeholder="correo@ejemplo.com" />
       <input type="password" id="authPassword" placeholder="Contraseña (mín. 4 caracteres)" />
       <button id="authSubmitBtn" type="button">Entrar</button>
@@ -67,9 +68,18 @@
 
       <div id="status" class="estado">Estado: Listo</div>
       <div id="response" class="respuesta">Aquí aparecerá la respuesta de la IA.</div>
+
+      <!-- Sección para revisar los archivos descargados por cualquier usuario -->
+      <div id="sharedDownloadsBox" class="archivo-box" style="margin-top: 20px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+          <h3>Archivos descargados por usuarios</h3>
+          <button id="refreshDownloadsBtn" type="button">Actualizar lista</button>
+        </div>
+        <div id="sharedDownloadsList" class="estado">Inicia sesión para ver los archivos compartidos.</div>
+      </div>
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
