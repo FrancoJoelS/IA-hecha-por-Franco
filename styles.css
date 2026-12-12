@@ -21,6 +21,23 @@ body {
   padding: 24px;
 }
 
+.brand-header {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.ug-logo {
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  border-radius: 50%;
+  background: #ffffff;
+  padding: 6px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
 h1 {
   margin: 0 0 6px;
   font-size: 1.5rem;
@@ -77,6 +94,12 @@ input[type="password"] {
   font-size: 0.95rem;
 }
 
+#authStatus {
+  margin-top: 10px;
+  font-size: 0.9rem;
+  color: #cbd5e1;
+}
+
 .archivo-box {
   margin-bottom: 14px;
   padding: 12px;
@@ -98,6 +121,18 @@ input[type="password"] {
 .archivo-info {
   font-size: 0.85rem;
   color: #94a3b8;
+}
+
+#imagePreviewBox {
+  margin-bottom: 14px;
+}
+
+#imagePreview {
+  max-width: 240px;
+  max-height: 180px;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  display: block;
 }
 
 textarea {
@@ -150,8 +185,8 @@ button:disabled {
 }
 
 #logoutBtn {
-  background: #334155;
-  color: #83979892;
+  background: #ffffff;
+  color: #0f172a;
 }
 
 select {
@@ -181,4 +216,4 @@ select {
   border: 1px solid #334155;
   white-space: pre-wrap;
   line-height: 1.55;
-}s
+}

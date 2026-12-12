@@ -14,8 +14,12 @@
 <body>
   <div class="app">
     <div id="loginBox" class="login-box">
+      <div class="brand-header">
+        <img src="logo-ug.png" alt="Logo Universidad de Guayaquil" class="ug-logo" />
+      </div>
+
       <h1>IA hecha por Franco</h1>
-      <p class="sub">Crea una cuenta con cualquier correo o inicia sesión para usar la IA.</p>
+      <p class="sub">Crea una cuenta con tu correo institucional (@ug.edu.ec) o inicia sesión para usar la IA.</p>
 
       <div class="auth-tabs">
         <button id="tabLogin" type="button" class="active-tab">Iniciar sesión</button>
@@ -26,7 +30,7 @@
         <input type="text" id="authNombre" placeholder="Tu nombre (opcional)" />
       </div>
 
-      <input type="email" id="authEmail" placeholder="correo@ejemplo.com" />
+      <input type="email" id="authEmail" placeholder="usuario@ug.edu.ec" />
       <input type="password" id="authPassword" placeholder="Contraseña (mín. 4 caracteres)" />
       <button id="authSubmitBtn" type="button">Entrar</button>
       <div id="authStatus" class="estado"></div>
@@ -34,9 +38,12 @@
 
     <div id="mainApp" style="display: none;">
       <div class="topbar">
-        <div>
-          <h1>IA hecha por Franco</h1>
-          <span id="userBadge" class="user-badge"></span>
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <img src="logo-ug.png" alt="Logo UG" class="ug-logo" style="width: 44px; height: 44px; padding: 3px;" />
+          <div>
+            <h1>IA hecha por Franco</h1>
+            <span id="userBadge" class="user-badge"></span>
+          </div>
         </div>
         <button id="logoutBtn" type="button">Cerrar sesión</button>
       </div>
@@ -44,9 +51,12 @@
       <p class="sub">Sube un archivo, genera preguntas o envía tu prompt y descarga el resultado.</p>
 
       <div class="archivo-box">
-        <label for="fileInput">Subir archivo:</label>
-        <input type="file" id="fileInput" accept=".txt,.md,.csv,.json,.pdf,.docx" />
+        <label for="fileInput">Subir archivo o foto:</label>
+        <input type="file" id="fileInput" accept=".txt,.md,.csv,.json,.pdf,.docx,image/*" />
         <span id="fileInfo" class="archivo-info">Ningún archivo cargado</span>
+        <div id="imagePreviewBox" style="display: none; margin-top: 10px;">
+          <img id="imagePreview" alt="Vista previa de la imagen" />
+        </div>
       </div>
 
       <textarea id="prompt" placeholder="Ejemplo: dame 20 preguntas sobre el documento, o escribe tu consulta..."></textarea>
@@ -71,8 +81,8 @@
 
       <!-- Sección para revisar los archivos descargados por cualquier usuario -->
       <div id="sharedDownloadsBox" class="archivo-box" style="margin-top: 20px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
-          <h3>Archivos descargados por usuarios</h3>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%;">
+          <h3 style="margin: 0; font-size: 1rem;">Archivos descargados por usuarios</h3>
           <button id="refreshDownloadsBtn" type="button">Actualizar lista</button>
         </div>
         <div id="sharedDownloadsList" class="estado">Inicia sesión para ver los archivos compartidos.</div>
@@ -80,6 +90,6 @@
     </div>
   </div>
 
-  <script type="module" src="app.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
