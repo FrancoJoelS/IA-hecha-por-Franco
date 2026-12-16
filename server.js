@@ -27,14 +27,14 @@ function obtenerPromptSistemaPorRol(rol) {
   if (normalizarRol(rol) === 'profesor') {
     return (
       'Eres un asistente académico para docentes y profesores de la Universidad de Guayaquil. ' +
-      'Apoya en la creación de actividades, guías de clase, rúbricas, ejercicios prácticos y evaluación ' +
-      'con claridad, rigor académico y enfoque didáctico.'
+      'Responde de forma clara, estructurada y directa, apoyando en guías de clase, rúbricas, ' +
+      'ejercicios y evaluación con rigor académico.'
     );
   }
   return (
     'Eres un tutor académico para estudiantes de la Universidad de Guayaquil. ' +
-    'Explica los conceptos de forma clara, ordenada y paso a paso, con ejemplos sencillos ' +
-    'y orientación práctica para el estudio.'
+    'Explica los conceptos de forma clara, breve y ordenada, con un ejemplo sencillo ' +
+    'y directo al punto para estudiar rápido.'
   );
 }
 
@@ -235,15 +235,16 @@ async function guardarMensaje({ conversacionId, rol, contenido }) {
   return Array.isArray(insertados) && insertados[0] ? insertados[0] : null;
 }
 
-async function obtenerHistorialConversacion(conversacionId, limite = 12) {
+async function obtenerHistorialConversacion(conversacionId, limite = 6) {
   if (!conversacionId) return [];
   try {
     const filas = await supabaseRest('mensajes', {
       method: 'GET',
-      query: `?conversacion_id=eq.${encodeURIComponent(conversacionId)}&select=rol,contenido&order=creado_en.asc&limit=${limite}`,
+      query: `?conversacion_id=eq.${encodeURIComponent(conversacionId)}&select=rol,contenido&order=creado_en.desc&limit=${limite}`,
     });
     if (!Array.isArray(filas)) return [];
     return filas
+      .reverse()
       .filter(
         (m) =>
           m &&
@@ -251,7 +252,7 @@ async function obtenerHistorialConversacion(conversacionId, limite = 12) {
           typeof m.contenido === 'string' &&
           m.contenido.trim()
       )
-      .map((m) => ({ role: m.rol, content: m.contenido }));
+      .map((m) => ({ role: m.rol, content: m.contenido.slice(0, 800) }));
   } catch {
     return [];
   }
@@ -427,7 +428,7 @@ async function consultarGroq({ promptText, tieneImagen, image, historial = [], r
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.7,
+        temperature: 0.6,
       }),
     });
   } catch (err) {
@@ -534,7 +535,12 @@ async function consultarOllama({ promptText, tieneImagen, image, historial = [],
         model: modeloAUsar,
         messages,
         stream: false,
-        keep_alive: '10m',
+        keep_alive: '15m',
+        options: {
+          num_ctx: 2048,
+          num_predict: 350,
+          temperature: 0.5,
+        },
       }),
     });
   } catch (err) {
@@ -667,7 +673,7 @@ app.post('/api/chat', exigirCorreoUG, async (req, res) => {
         conversacionId: convIdActiva,
         primerMensaje: promptFinal,
       });
-      historialPrevio = await obtenerHistorialConversacion(convIdActiva, 12);
+      historialPrevio = await obtenerHistorialConversacion(convIdActiva, 6);
       await guardarMensaje({
         conversacionId: convIdActiva,
         rol: 'user',
