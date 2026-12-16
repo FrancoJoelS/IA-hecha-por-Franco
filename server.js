@@ -58,6 +58,44 @@ function limpiarBase64(rawBase64) {
   return { mimeType: 'image/jpeg', data: limpio };
 }
 
+async function leerRespuestaSegura(response) {
+  const texto = await response.text();
+  if (!texto) return { texto: '', json: null };
+  try {
+    return { texto, json: JSON.parse(texto) };
+  } catch {
+    return { texto, json: null };
+  }
+}
+
+function describirErrorRed(error, destino) {
+  const causa = error?.cause?.code || error?.code || '';
+  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+    return `Tiempo de espera agotado al conectar con ${destino}.`;
+  }
+  if (causa === 'ECONNREFUSED') {
+    return `No se pudo conectar con ${destino} (conexión rechazada; verifica que el servicio esté encendido).`;
+  }
+  if (causa === 'ENOTFOUND' || causa === 'EAI_AGAIN') {
+    return `No se pudo resolver la dirección de ${destino} (revisa la URL o la conexión a internet).`;
+  }
+  return error?.message || `Error de conexión con ${destino}.`;
+}
+
+function resolverProveedorIA(providerSolicitado) {
+  if (typeof providerSolicitado === 'string' && providerSolicitado.trim()) {
+    return providerSolicitado.trim().toLowerCase();
+  }
+  if (typeof process.env.AI_PROVIDER === 'string' && process.env.AI_PROVIDER.trim()) {
+    return process.env.AI_PROVIDER.trim().toLowerCase();
+  }
+  if (process.env.RENDER === 'true' || process.env.RENDER_SERVICE_ID) {
+    if (process.env.GROQ_API_KEY) return 'groq';
+    if (process.env.GEMINI_API_KEY) return 'gemini';
+  }
+  return 'ollama';
+}
+
 function obtenerConfigSupabase() {
   const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
   const anonKey = (
@@ -70,7 +108,7 @@ function obtenerConfigSupabase() {
 
   if (!supabaseUrl || !dbKey) {
     throw new Error(
-      'Falta configurar SUPABASE_URL y las claves de Supabase en el archivo .env.'
+      'Falta configurar SUPABASE_URL y las claves de Supabase en el archivo .env o variables de entorno.'
     );
   }
 
@@ -91,20 +129,19 @@ async function supabaseRest(tabla, { method = 'GET', query = '', body = null } =
     headers.Prefer = 'resolution=merge-duplicates,return=representation';
   }
 
-  const response = await fetch(url, {
-    method,
-    headers,
-    signal: AbortSignal.timeout(20000),
-    body: body ? JSON.stringify(body) : undefined,
-  });
-
-  const texto = await response.text();
-  let data = null;
+  let response;
   try {
-    data = texto ? JSON.parse(texto) : null;
-  } catch {
-    data = texto;
+    response = await fetch(url, {
+      method,
+      headers,
+      signal: AbortSignal.timeout(20000),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    throw new Error(describirErrorRed(err, `Supabase (${tabla})`));
   }
+
+  const { json: data } = await leerRespuestaSegura(response);
 
   if (!response.ok) {
     const detalle =
@@ -207,7 +244,13 @@ async function obtenerHistorialConversacion(conversacionId, limite = 12) {
     });
     if (!Array.isArray(filas)) return [];
     return filas
-      .filter((m) => m && (m.rol === 'user' || m.rol === 'assistant') && typeof m.contenido === 'string')
+      .filter(
+        (m) =>
+          m &&
+          (m.rol === 'user' || m.rol === 'assistant') &&
+          typeof m.contenido === 'string' &&
+          m.contenido.trim()
+      )
       .map((m) => ({ role: m.rol, content: m.contenido }));
   } catch {
     return [];
@@ -241,18 +284,23 @@ async function autenticarEnSupabase({ email, password, nombre, rol, mode }) {
       };
 
   try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: claveAuth,
-        Authorization: `Bearer ${claveAuth}`,
-      },
-      signal: AbortSignal.timeout(30000),
-      body: JSON.stringify(payload),
-    });
+    let response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: claveAuth,
+          Authorization: `Bearer ${claveAuth}`,
+        },
+        signal: AbortSignal.timeout(30000),
+        body: JSON.stringify(payload),
+      });
+    } catch (netErr) {
+      throw new Error(describirErrorRed(netErr, 'Supabase Auth'));
+    }
 
-    const data = await response.json();
+    const { json: data } = await leerRespuestaSegura(response);
 
     if (!response.ok) {
       const mensajeError =
@@ -333,20 +381,22 @@ async function autenticarEnSupabase({ email, password, nombre, rol, mode }) {
   }
 }
 
-async function consultarGroq({ promptText, tieneImagen, image, rol = 'estudiante' }) {
-  const apiKey = process.env.GROQ_API_KEY;
+async function consultarGroq({ promptText, tieneImagen, image, historial = [], rol = 'estudiante' }) {
+  const apiKey = (process.env.GROQ_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('Falta configurar GROQ_API_KEY en las variables de entorno.');
   }
 
-  const modeloTexto = process.env.GROQ_MODEL || 'llama-3.1-8b-instant';
-  const modeloVision = process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
+  const modeloTexto = (process.env.GROQ_MODEL || 'llama-3.1-8b-instant').trim();
+  const modeloVision = (
+    process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct'
+  ).trim();
   const model = tieneImagen ? modeloVision : modeloTexto;
 
-  let content;
+  let contenidoActual;
   if (tieneImagen) {
     const { mimeType, data } = limpiarBase64(image.base64);
-    content = [
+    contenidoActual = [
       { type: 'text', text: promptText },
       {
         type: 'image_url',
@@ -356,69 +406,88 @@ async function consultarGroq({ promptText, tieneImagen, image, rol = 'estudiante
       },
     ];
   } else {
-    content = promptText;
+    contenidoActual = promptText;
   }
 
-  const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    signal: AbortSignal.timeout(90000),
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: obtenerPromptSistemaPorRol(rol) },
-        { role: 'user', content },
-      ],
-      temperature: 0.7,
-    }),
-  });
+  const messages = [
+    { role: 'system', content: obtenerPromptSistemaPorRol(rol) },
+    ...historial,
+    { role: 'user', content: contenidoActual },
+  ];
 
-  const data = await response.json();
+  let response;
+  try {
+    response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: AbortSignal.timeout(90000),
+      body: JSON.stringify({
+        model,
+        messages,
+        temperature: 0.7,
+      }),
+    });
+  } catch (err) {
+    throw new Error(describirErrorRed(err, 'Groq'));
+  }
+
+  const { json: data, texto } = await leerRespuestaSegura(response);
   if (!response.ok) {
-    throw new Error(data?.error?.message || 'Error al consultar la API de Groq.');
+    throw new Error(data?.error?.message || texto || 'Error al consultar la API de Groq.');
   }
 
   return data?.choices?.[0]?.message?.content || 'Sin respuesta de la IA.';
 }
 
-async function consultarGemini({ promptText, tieneImagen, image, rol = 'estudiante' }) {
-  const apiKey = process.env.GEMINI_API_KEY;
+async function consultarGemini({ promptText, tieneImagen, image, historial = [], rol = 'estudiante' }) {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     throw new Error('Falta configurar GEMINI_API_KEY en las variables de entorno.');
   }
 
-  const modelo = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const modelo = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const parts = [{ text: promptText }];
+  const contents = historial.map((msg) => ({
+    role: msg.role === 'assistant' ? 'model' : 'user',
+    parts: [{ text: msg.content }],
+  }));
+
+  const partsActuales = [{ text: promptText }];
   if (tieneImagen) {
     const { mimeType, data } = limpiarBase64(image.base64);
-    parts.push({
+    partsActuales.push({
       inline_data: {
         mime_type: mimeType,
         data,
       },
     });
   }
+  contents.push({ role: 'user', parts: partsActuales });
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(90000),
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: obtenerPromptSistemaPorRol(rol) }],
-      },
-      contents: [{ role: 'user', parts }],
-    }),
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(90000),
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: obtenerPromptSistemaPorRol(rol) }],
+        },
+        contents,
+      }),
+    });
+  } catch (err) {
+    throw new Error(describirErrorRed(err, 'Gemini'));
+  }
 
-  const data = await response.json();
+  const { json: data, texto: textoCrudo } = await leerRespuestaSegura(response);
   if (!response.ok) {
-    throw new Error(data?.error?.message || 'Error al consultar la API de Gemini.');
+    throw new Error(data?.error?.message || textoCrudo || 'Error al consultar la API de Gemini.');
   }
 
   const texto = data?.candidates?.[0]?.content?.parts
@@ -430,7 +499,9 @@ async function consultarGemini({ promptText, tieneImagen, image, rol = 'estudian
 }
 
 async function consultarOllama({ promptText, tieneImagen, image, historial = [], rol = 'estudiante' }) {
-  const baseUrl = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434').trim().replace(/\/+$/, '');
+  const baseUrl = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434')
+    .trim()
+    .replace(/\/+$/, '');
   const endpoint = baseUrl.endsWith('/api/chat') ? baseUrl : `${baseUrl}/api/chat`;
   const modeloTexto = (process.env.OLLAMA_MODEL || 'llama3.2:1b').trim();
   const modeloVision = (process.env.OLLAMA_VISION_MODEL || 'moondream').trim();
@@ -453,24 +524,29 @@ async function consultarOllama({ promptText, tieneImagen, image, historial = [],
 
   const messages = [mensajeSistema, ...historial, mensajeActual];
 
-  const apiResponse = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(120000),
-    body: JSON.stringify({
-      model: modeloAUsar,
-      messages,
-      stream: false,
-      keep_alive: '10m',
-    }),
-  });
-
-  const data = await apiResponse.json();
-  if (!apiResponse.ok) {
-    throw new Error(data.error || 'Error al consultar Ollama.');
+  let apiResponse;
+  try {
+    apiResponse = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(120000),
+      body: JSON.stringify({
+        model: modeloAUsar,
+        messages,
+        stream: false,
+        keep_alive: '10m',
+      }),
+    });
+  } catch (err) {
+    throw new Error(describirErrorRed(err, `Ollama (${endpoint})`));
   }
 
-  return data.message?.content || 'Sin respuesta de la IA.';
+  const { json: data, texto } = await leerRespuestaSegura(apiResponse);
+  if (!apiResponse.ok) {
+    throw new Error(data?.error || texto || `Error al consultar Ollama (${apiResponse.status}).`);
+  }
+
+  return data?.message?.content || 'Sin respuesta de la IA.';
 }
 
 app.get('/', (req, res) => {
@@ -478,28 +554,35 @@ app.get('/', (req, res) => {
 });
 
 app.get('/api/health', async (req, res) => {
+  const proveedor = resolverProveedorIA();
   const baseUrl = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434')
     .trim()
     .replace(/\/api\/chat\/?$/, '')
     .replace(/\/+$/, '');
 
+  let ollamaEstado = 'offline';
+  let modelos = [];
+
   try {
     const r = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(4000) });
-    const info = r.ok ? await r.json() : null;
-    res.json({
-      ok: true,
-      server: 'online',
-      ollama: r.ok ? 'online' : 'unreachable',
-      modelos: Array.isArray(info?.models) ? info.models.map((m) => m.name) : [],
-    });
+    if (r.ok) {
+      ollamaEstado = 'online';
+      const info = await r.json();
+      modelos = Array.isArray(info?.models) ? info.models.map((m) => m.name) : [];
+    } else {
+      ollamaEstado = 'unreachable';
+    }
   } catch {
-    res.json({
-      ok: true,
-      server: 'online',
-      ollama: 'offline',
-      modelos: [],
-    });
+    ollamaEstado = 'offline';
   }
+
+  res.json({
+    ok: true,
+    server: 'online',
+    provider: proveedor,
+    ollama: ollamaEstado,
+    modelos,
+  });
 });
 
 app.post('/api/auth', async (req, res) => {
@@ -544,9 +627,10 @@ app.post('/api/auth', async (req, res) => {
     });
   } catch (error) {
     console.error('Error en /api/auth:', error);
-    const status = error.statusCode && error.statusCode >= 400 && error.statusCode < 600
-      ? error.statusCode
-      : 500;
+    const status =
+      error.statusCode && error.statusCode >= 400 && error.statusCode < 600
+        ? error.statusCode
+        : 500;
 
     return res.status(status).json({
       error: error.message || 'No se pudo completar la autenticación con Supabase.',
@@ -594,14 +678,26 @@ app.post('/api/chat', exigirCorreoUG, async (req, res) => {
     }
 
     const rolActivo = normalizarRol(rol || usuarioDb?.rol);
-    const proveedorElegido = (provider || process.env.AI_PROVIDER || 'ollama').toLowerCase();
+    const proveedorElegido = resolverProveedorIA(provider);
     let reply;
 
-    if (proveedorElegido === 'groq' && process.env.GROQ_API_KEY) {
-      reply = await consultarGroq({ promptText: promptFinal, tieneImagen, image, rol: rolActivo });
-    } else if (proveedorElegido === 'gemini' && process.env.GEMINI_API_KEY) {
-      reply = await consultarGemini({ promptText: promptFinal, tieneImagen, image, rol: rolActivo });
-    } else {
+    if (proveedorElegido === 'groq') {
+      reply = await consultarGroq({
+        promptText: promptFinal,
+        tieneImagen,
+        image,
+        historial: historialPrevio,
+        rol: rolActivo,
+      });
+    } else if (proveedorElegido === 'gemini') {
+      reply = await consultarGemini({
+        promptText: promptFinal,
+        tieneImagen,
+        image,
+        historial: historialPrevio,
+        rol: rolActivo,
+      });
+    } else if (proveedorElegido === 'ollama') {
       reply = await consultarOllama({
         promptText: promptFinal,
         tieneImagen,
@@ -609,6 +705,8 @@ app.post('/api/chat', exigirCorreoUG, async (req, res) => {
         historial: historialPrevio,
         rol: rolActivo,
       });
+    } else {
+      throw new Error(`Proveedor de IA no soportado: "${proveedorElegido}".`);
     }
 
     try {
@@ -626,6 +724,7 @@ app.post('/api/chat', exigirCorreoUG, async (req, res) => {
       conversacionId: convIdActiva,
       usuarioId: usuarioDb?.id || null,
       rol: rolActivo,
+      provider: proveedorElegido,
     });
   } catch (error) {
     console.error('Error en /api/chat:', error);
