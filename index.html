@@ -13,17 +13,28 @@
 </head>
 <body>
   <div class="app">
+    <!-- Pantalla de acceso institucional -->
     <div id="loginBox" class="login-box">
       <div class="brand-header">
         <img src="logo-ug.png" alt="Logo Universidad de Guayaquil" class="ug-logo" />
       </div>
 
       <h1>IA hecha por Franco</h1>
-      <p class="sub">Crea una cuenta con tu correo institucional.</p>
+      <p class="sub">Ingresa o crea una cuenta con tu correo institucional y elige tu perfil.</p>
 
       <div class="auth-tabs">
         <button id="tabLogin" type="button" class="active-tab">Iniciar sesión</button>
         <button id="tabRegister" type="button">Crear cuenta</button>
+      </div>
+
+      <div class="rol-box" style="margin-bottom: 12px;">
+        <label for="authRol" style="display: block; margin-bottom: 6px; font-weight: 600;">
+          Selecciona tu perfil:
+        </label>
+        <select id="authRol" title="Perfil institucional">
+          <option value="estudiante" selected>Estudiante</option>
+          <option value="profesor">Profesor</option>
+        </select>
       </div>
 
       <div id="registerFields" style="display: none;">
@@ -31,61 +42,88 @@
       </div>
 
       <input type="email" id="authEmail" placeholder="usuario@ug.edu.ec" />
-      <input type="password" id="authPassword" placeholder="Contraseña (mín. 4 caracteres)" />
+      <input type="password" id="authPassword" placeholder="Contraseña (mín. 6 caracteres)" />
       <button id="authSubmitBtn" type="button">Entrar</button>
       <div id="authStatus" class="estado"></div>
     </div>
 
-    <div id="mainApp" style="display: none;">
-      <div class="topbar">
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <img src="logo-ug.png" alt="Logo UG" class="ug-logo" style="width: 44px; height: 44px; padding: 3px;" />
+    <!-- Aplicación principal sencilla -->
+    <div id="mainApp" style="display: none; width: 100%;">
+      <div class="app">
+        <aside class="sidebar">
           <div>
-            <h1>IA hecha por Franco</h1>
-            <span id="userBadge" class="user-badge"></span>
+            <div class="sidebar-brand">
+              <img src="logo-ug.png" alt="Logo Universidad de Guayaquil" class="ug-logo" />
+              <div style="font-weight: 700; font-size: 1rem;">Universidad de Guayaquil</div>
+              <div style="font-size: 0.82rem; opacity: 0.85;">Asistente IA · Ollama</div>
+            </div>
+
+            <nav class="sidebar-nav">
+              <a href="#chatSection" class="nav-btn active" style="text-decoration: none; display: block;">
+                Tutoría IA
+              </a>
+              <a href="#sharedDownloadsBox" class="nav-btn" style="text-decoration: none; display: block;">
+                Descargas
+              </a>
+            </nav>
           </div>
-        </div>
-        <button id="logoutBtn" type="button">Cerrar sesión</button>
-      </div>
 
-      <p class="sub">Sube un archivo, genera preguntas o envía tu prompt y descarga el resultado.</p>
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <span id="userBadge" class="user-badge" style="font-size: 0.85rem; line-height: 1.4;"></span>
+            <button id="logoutBtn" type="button">Cerrar sesión</button>
+          </div>
+        </aside>
 
-      <div class="archivo-box">
-        <label for="fileInput">Subir archivo o foto:</label>
-        <input type="file" id="fileInput" accept=".txt,.md,.csv,.json,.pdf,.docx,image/*" />
-        <span id="fileInfo" class="archivo-info">Ningún archivo cargado</span>
-        <div id="imagePreviewBox" style="display: none; margin-top: 10px;">
-          <img id="imagePreview" alt="Vista previa de la imagen" />
-        </div>
-      </div>
+        <main class="content-area">
+          <div class="banner-simple">
+            <h1 style="font-size: 1.45rem; margin-bottom: 6px;">IA hecha por Franco</h1>
+            <p id="roleHint" style="font-size: 0.95rem; opacity: 0.95;">
+              Sube un archivo, genera preguntas o envía tu prompt y descarga el resultado.
+            </p>
+          </div>
 
-      <textarea id="prompt" placeholder="Ejemplo: dame 20 preguntas sobre el documento, o escribe tu consulta..."></textarea>
+          <div id="chatSection" class="card-simple">
+            <div class="archivo-box">
+              <label for="fileInput" style="font-weight: 600;">Subir archivo o foto:</label>
+              <input type="file" id="fileInput" accept=".txt,.md,.csv,.json,.pdf,.docx,image/*" />
+              <span id="fileInfo" class="archivo-info">Ningún archivo cargado</span>
+              <div id="imagePreviewBox" style="display: none; margin-top: 10px;">
+                <img id="imagePreview" alt="Vista previa de la imagen" style="max-width: 240px; border-radius: 8px;" />
+              </div>
+            </div>
 
-      <div class="controles">
-        <button id="sendBtn" type="button">Enviar</button>
-        <button id="questionsBtn" type="button">Generar preguntas</button>
+            <textarea
+              id="prompt"
+              placeholder="Ejemplo: dame 20 preguntas sobre el documento, o escribe tu consulta..."
+            ></textarea>
 
-        <select id="formatSelect" title="Formato de descarga">
-          <option value="pdf">PDF (.pdf)</option>
-          <option value="docx">Word (.docx)</option>
-          <option value="xlsx">Excel (.xlsx)</option>
-          <option value="txt">Texto (.txt)</option>
-          <option value="md">Markdown (.md)</option>
-        </select>
+            <div class="controles">
+              <button id="sendBtn" type="button">Enviar</button>
+              <button id="questionsBtn" type="button">Generar preguntas</button>
 
-        <button id="downloadBtn" type="button">Descargar</button>
-      </div>
+              <select id="formatSelect" title="Formato de descarga">
+                <option value="pdf">PDF (.pdf)</option>
+                <option value="docx">Word (.docx)</option>
+                <option value="xlsx">Excel (.xlsx)</option>
+                <option value="txt">Texto (.txt)</option>
+                <option value="md">Markdown (.md)</option>
+              </select>
 
-      <div id="status" class="estado">Estado: Listo</div>
-      <div id="response" class="respuesta">Aquí aparecerá la respuesta de la IA.</div>
+              <button id="downloadBtn" type="button">Descargar</button>
+            </div>
 
-      <!-- Sección para revisar los archivos descargados por cualquier usuario -->
-      <div id="sharedDownloadsBox" class="archivo-box" style="margin-top: 20px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%;">
-          <h3 style="margin: 0; font-size: 1rem;">Archivos descargados por usuarios</h3>
-          <button id="refreshDownloadsBtn" type="button">Actualizar lista</button>
-        </div>
-        <div id="sharedDownloadsList" class="estado">Inicia sesión para ver los archivos compartidos.</div>
+            <div id="status" class="estado" style="margin-top: 12px;">Estado: Listo</div>
+            <div id="response" class="respuesta">Aquí aparecerá la respuesta de la IA.</div>
+          </div>
+
+          <div id="sharedDownloadsBox" class="card-simple">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px;">
+              <h3 style="margin: 0; font-size: 1rem;">Archivos descargados por usuarios</h3>
+              <button id="refreshDownloadsBtn" type="button">Actualizar lista</button>
+            </div>
+            <div id="sharedDownloadsList" class="estado">Inicia sesión para ver los archivos compartidos.</div>
+          </div>
+        </main>
       </div>
     </div>
   </div>

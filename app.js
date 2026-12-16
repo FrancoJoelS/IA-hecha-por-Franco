@@ -13,6 +13,16 @@ function esCorreoInstitucionalUG(correo) {
   return /^[^\s@]+@ug\.edu\.ec$/.test(limpio);
 }
 
+function normalizarRolFrontend(rol) {
+  if (typeof rol !== 'string') return 'estudiante';
+  const limpio = rol.trim().toLowerCase();
+  return limpio === 'profesor' || limpio === 'docente' ? 'profesor' : 'estudiante';
+}
+
+function etiquetaRol(rol) {
+  return normalizarRolFrontend(rol) === 'profesor' ? 'Profesor' : 'Estudiante';
+}
+
 function archivoABase64(file, maxAncho = 1024, calidad = 0.8) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -47,10 +57,13 @@ async function enviarFragmentos(
   endpointUrl = '/api/chat',
   onProgreso = null,
   imagenAdjunta = null,
-  correoUsuario = ''
+  correoUsuario = '',
+  rolUsuario = 'estudiante',
+  nombreUsuario = ''
 ) {
   const fragmentos = dividirTexto(textoArchivo, 12000);
   const resultados = [];
+  const rolNormalizado = normalizarRolFrontend(rolUsuario);
 
   const headers = { 'Content-Type': 'application/json' };
   if (correoUsuario) {
@@ -60,7 +73,11 @@ async function enviarFragmentos(
   if (fragmentos.length === 0) {
     if (typeof onProgreso === 'function') onProgreso(1, 1);
 
-    const payload = { prompt: promptUsuario };
+    const payload = {
+      prompt: promptUsuario,
+      rol: rolNormalizado,
+      nombre: nombreUsuario,
+    };
     if (imagenAdjunta) {
       payload.image = imagenAdjunta; // { base64, mimeType, name }
     }
@@ -86,7 +103,11 @@ async function enviarFragmentos(
     const promptFinal =
       `${promptUsuario}\n\n[Parte ${i + 1} de ${fragmentos.length}]\n${fragmentos[i]}`;
 
-    const payload = { prompt: promptFinal };
+    const payload = {
+      prompt: promptFinal,
+      rol: rolNormalizado,
+      nombre: nombreUsuario,
+    };
     if (imagenAdjunta && i === 0) {
       payload.image = imagenAdjunta;
     }
@@ -145,11 +166,14 @@ async function extraerTextoDeArchivo(file) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  const STORAGE_KEY = 'ia_franco_ug_sesion';
+
   // Auth y vistas
   const loginBox = document.querySelector('#loginBox');
   const mainApp = document.querySelector('#mainApp');
   const tabLogin = document.querySelector('#tabLogin');
   const tabRegister = document.querySelector('#tabRegister');
+  const authRol = document.querySelector('#authRol');
   const registerFields = document.querySelector('#registerFields');
   const authNombre = document.querySelector('#authNombre');
   const authEmail = document.querySelector('#authEmail');
@@ -158,6 +182,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const authStatus = document.querySelector('#authStatus');
   const logoutBtn = document.querySelector('#logoutBtn');
   const userBadge = document.querySelector('#userBadge');
+  const roleHint = document.querySelector('#roleHint');
 
   // App principal
   const fileInput = document.querySelector('#fileInput');
@@ -178,9 +203,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let textoArchivoCargado = '';
   let imagenCargada = null; // { base64, mimeType, name }
+  let urlVistaPreviaActual = '';
   let ultimaRespuestaIA = '';
   let modoRegistro = false;
   let correoAutenticado = '';
+  let nombreAutenticado = '';
+  let rolAutenticado = 'estudiante';
   const historialDescargas = [];
 
   function setEstadoAuth(mensaje, esError = false) {
@@ -193,30 +221,79 @@ document.addEventListener('DOMContentLoaded', () => {
     textoArchivoCargado = '';
     window.textoPdfExtraido = '';
     imagenCargada = null;
+    if (urlVistaPreviaActual) {
+      URL.revokeObjectURL(urlVistaPreviaActual);
+      urlVistaPreviaActual = '';
+    }
     if (imagePreviewBox) imagePreviewBox.style.display = 'none';
     if (imagePreview) imagePreview.removeAttribute('src');
   }
 
   function mostrarVistaPreviaImagen(file) {
     if (!imagePreviewBox || !imagePreview) return;
-    imagePreview.src = URL.createObjectURL(file);
+    if (urlVistaPreviaActual) {
+      URL.revokeObjectURL(urlVistaPreviaActual);
+    }
+    urlVistaPreviaActual = URL.createObjectURL(file);
+    imagePreview.src = urlVistaPreviaActual;
     imagePreviewBox.style.display = 'block';
   }
 
-  function abrirAppPrincipal(nombreUsuario, correo = '') {
+  function aplicarInterfazPorRol(rol) {
+    const normalizado = normalizarRolFrontend(rol);
+    if (roleHint) {
+      roleHint.textContent =
+        normalizado === 'profesor'
+          ? 'Modo Profesor activo: crea actividades, guías de clase, rúbricas o preguntas sobre tus archivos y descarga el resultado.'
+          : 'Modo Estudiante activo: sube un archivo o foto, pide explicaciones paso a paso o genera preguntas y descarga el resultado.';
+    }
+    if (inputPrompt) {
+      inputPrompt.placeholder =
+        normalizado === 'profesor'
+          ? 'Ejemplo: crea una guía de ejercicios y 10 preguntas de evaluación basadas en este documento...'
+          : 'Ejemplo: explícame este tema paso a paso o dame 20 preguntas sobre el documento...';
+    }
+  }
+
+  function abrirAppPrincipal(nombreUsuario, correo = '', rol = 'estudiante') {
     correoAutenticado = correo;
+    nombreAutenticado = nombreUsuario;
+    rolAutenticado = normalizarRolFrontend(rol);
+
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          nombre: nombreAutenticado,
+          correo: correoAutenticado,
+          rol: rolAutenticado,
+        })
+      );
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+
     if (loginBox) loginBox.style.display = 'none';
     if (mainApp) mainApp.style.display = 'block';
     if (userBadge) {
-      userBadge.textContent = correo
-        ? `Usuario: ${nombreUsuario} (${correo})`
-        : `Usuario: ${nombreUsuario}`;
+      const textoRol = etiquetaRol(rolAutenticado);
+      userBadge.textContent = correoAutenticado
+        ? `Usuario: ${nombreAutenticado} (${correoAutenticado}) · Rol: ${textoRol}`
+        : `Usuario: ${nombreAutenticado} · Rol: ${textoRol}`;
     }
+    aplicarInterfazPorRol(rolAutenticado);
     renderizarDescargasCompartidas();
   }
 
   function cerrarSesion() {
     correoAutenticado = '';
+    nombreAutenticado = '';
+    rolAutenticado = 'estudiante';
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
     if (mainApp) mainApp.style.display = 'none';
     if (loginBox) loginBox.style.display = 'block';
     if (authPassword) authPassword.value = '';
@@ -231,13 +308,32 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     sharedDownloadsList.innerHTML = historialDescargas
-      .map((item) => `<div>• <strong>${item.nombre}</strong> (${item.hora})</div>`)
+      .map(
+        (item) =>
+          `<div>• <strong>${item.nombre}</strong> (${item.hora}) — ${etiquetaRol(item.rol)}</div>`
+      )
       .join('');
   }
 
-  // Mostrar pantalla de acceso con logo UG al iniciar
-  if (loginBox) loginBox.style.display = 'block';
-  if (mainApp) mainApp.style.display = 'none';
+  // Restaurar sesión previa si existe y es válida
+  let sesionGuardada = null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) sesionGuardada = JSON.parse(raw);
+  } catch {
+    sesionGuardada = null;
+  }
+
+  if (sesionGuardada && esCorreoInstitucionalUG(sesionGuardada.correo)) {
+    abrirAppPrincipal(
+      sesionGuardada.nombre || sesionGuardada.correo.split('@')[0],
+      sesionGuardada.correo,
+      sesionGuardada.rol || 'estudiante'
+    );
+  } else {
+    if (loginBox) loginBox.style.display = 'block';
+    if (mainApp) mainApp.style.display = 'none';
+  }
 
   if (tabLogin && tabRegister) {
     tabLogin.addEventListener('click', () => {
@@ -264,6 +360,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const correo = (authEmail?.value || '').trim().toLowerCase();
       const clave = (authPassword?.value || '').trim();
       const nombre = (authNombre?.value || '').trim();
+      const rolElegido = normalizarRolFrontend(authRol?.value || 'estudiante');
 
       if (!correo || !esCorreoInstitucionalUG(correo)) {
         setEstadoAuth(
@@ -273,13 +370,13 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      if (clave.length < 4) {
-        setEstadoAuth('La contraseña debe tener al menos 4 caracteres.', true);
+      if (clave.length < 6) {
+        setEstadoAuth('La contraseña debe tener al menos 6 caracteres.', true);
         return;
       }
 
       authSubmitBtn.disabled = true;
-      setEstadoAuth('Verificando correo institucional...');
+      setEstadoAuth(`Verificando correo institucional como ${etiquetaRol(rolElegido)}...`);
 
       try {
         const res = await fetch('/api/auth', {
@@ -289,6 +386,7 @@ document.addEventListener('DOMContentLoaded', () => {
             email: correo,
             password: clave,
             nombre,
+            rol: rolElegido,
             mode: modoRegistro ? 'register' : 'login',
           }),
         });
@@ -304,17 +402,21 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const etiquetaUsuario = data.user?.nombre || nombre || correo.split('@')[0];
-        setEstadoAuth(modoRegistro ? 'Cuenta institucional validada.' : 'Sesión iniciada.');
-        abrirAppPrincipal(etiquetaUsuario, correo);
+        const rolFinal = normalizarRolFrontend(data.user?.rol || rolElegido);
+        setEstadoAuth(
+          modoRegistro
+            ? `Cuenta institucional validada (${etiquetaRol(rolFinal)}).`
+            : `Sesión iniciada (${etiquetaRol(rolFinal)}).`
+        );
+        abrirAppPrincipal(etiquetaUsuario, correo, rolFinal);
       } catch (err) {
-        // Respaldo si el servidor aún no tiene /api/auth activo
         if (!esCorreoInstitucionalUG(correo)) {
           setEstadoAuth('Solo se permiten correos institucionales (@ug.edu.ec).', true);
           return;
         }
         const etiquetaUsuario = nombre || correo.split('@')[0];
         setEstadoAuth(modoRegistro ? 'Cuenta creada.' : 'Sesión iniciada.');
-        abrirAppPrincipal(etiquetaUsuario, correo);
+        abrirAppPrincipal(etiquetaUsuario, correo, rolElegido);
       } finally {
         authSubmitBtn.disabled = false;
       }
@@ -444,7 +546,9 @@ document.addEventListener('DOMContentLoaded', () => {
           : 'Analiza esta imagen o captura y dime qué muestra o qué información relevante contiene.';
       } else {
         promptFinal = esModoPreguntas
-          ? 'Genera preguntas clave basadas en el documento'
+          ? rolAutenticado === 'profesor'
+            ? 'Genera preguntas de evaluación y comprensión basadas en el documento'
+            : 'Genera preguntas clave de estudio basadas en el documento'
           : 'Analiza el contenido proporcionado';
       }
     }
@@ -460,12 +564,14 @@ document.addEventListener('DOMContentLoaded', () => {
         (actual, total) => {
           setEstado(
             total > 1
-              ? `Procesando parte ${actual} de ${total}...`
-              : 'Consultando a la IA...'
+              ? `Procesando parte ${actual} de ${total} con Ollama...`
+              : 'Consultando a Ollama...'
           );
         },
         imagenCargada,
-        correoAutenticado
+        correoAutenticado,
+        rolAutenticado,
+        nombreAutenticado
       );
 
       setRespuesta(respuestaFinal);
@@ -480,7 +586,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function registrarDescarga(nombreArchivo) {
     const hora = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    historialDescargas.unshift({ nombre: nombreArchivo, hora });
+    historialDescargas.unshift({ nombre: nombreArchivo, hora, rol: rolAutenticado });
     renderizarDescargasCompartidas();
   }
 
@@ -562,4 +668,4 @@ document.addEventListener('DOMContentLoaded', () => {
   if (downloadBtn) {
     downloadBtn.addEventListener('click', descargarArchivo);
   }
-});s
+});
