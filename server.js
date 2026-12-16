@@ -82,17 +82,7 @@ function describirErrorRed(error, destino) {
   return error?.message || `Error de conexión con ${destino}.`;
 }
 
-function resolverProveedorIA(providerSolicitado) {
-  if (typeof providerSolicitado === 'string' && providerSolicitado.trim()) {
-    return providerSolicitado.trim().toLowerCase();
-  }
-  if (typeof process.env.AI_PROVIDER === 'string' && process.env.AI_PROVIDER.trim()) {
-    return process.env.AI_PROVIDER.trim().toLowerCase();
-  }
-  if (process.env.RENDER === 'true' || process.env.RENDER_SERVICE_ID) {
-    if (process.env.GROQ_API_KEY) return 'groq';
-    if (process.env.GEMINI_API_KEY) return 'gemini';
-  }
+function resolverProveedorIA() {
   return 'ollama';
 }
 
@@ -382,123 +372,6 @@ async function autenticarEnSupabase({ email, password, nombre, rol, mode }) {
   }
 }
 
-async function consultarGroq({ promptText, tieneImagen, image, historial = [], rol = 'estudiante' }) {
-  const apiKey = (process.env.GROQ_API_KEY || '').trim();
-  if (!apiKey) {
-    throw new Error('Falta configurar GROQ_API_KEY en las variables de entorno.');
-  }
-
-  const modeloTexto = (process.env.GROQ_MODEL || 'llama-3.1-8b-instant').trim();
-  const modeloVision = (
-    process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct'
-  ).trim();
-  const model = tieneImagen ? modeloVision : modeloTexto;
-
-  let contenidoActual;
-  if (tieneImagen) {
-    const { mimeType, data } = limpiarBase64(image.base64);
-    contenidoActual = [
-      { type: 'text', text: promptText },
-      {
-        type: 'image_url',
-        image_url: {
-          url: `data:${mimeType};base64,${data}`,
-        },
-      },
-    ];
-  } else {
-    contenidoActual = promptText;
-  }
-
-  const messages = [
-    { role: 'system', content: obtenerPromptSistemaPorRol(rol) },
-    ...historial,
-    { role: 'user', content: contenidoActual },
-  ];
-
-  let response;
-  try {
-    response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: AbortSignal.timeout(90000),
-      body: JSON.stringify({
-        model,
-        messages,
-        temperature: 0.6,
-      }),
-    });
-  } catch (err) {
-    throw new Error(describirErrorRed(err, 'Groq'));
-  }
-
-  const { json: data, texto } = await leerRespuestaSegura(response);
-  if (!response.ok) {
-    throw new Error(data?.error?.message || texto || 'Error al consultar la API de Groq.');
-  }
-
-  return data?.choices?.[0]?.message?.content || 'Sin respuesta de la IA.';
-}
-
-async function consultarGemini({ promptText, tieneImagen, image, historial = [], rol = 'estudiante' }) {
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
-    throw new Error('Falta configurar GEMINI_API_KEY en las variables de entorno.');
-  }
-
-  const modelo = (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-  const contents = historial.map((msg) => ({
-    role: msg.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: msg.content }],
-  }));
-
-  const partsActuales = [{ text: promptText }];
-  if (tieneImagen) {
-    const { mimeType, data } = limpiarBase64(image.base64);
-    partsActuales.push({
-      inline_data: {
-        mime_type: mimeType,
-        data,
-      },
-    });
-  }
-  contents.push({ role: 'user', parts: partsActuales });
-
-  let response;
-  try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(90000),
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: obtenerPromptSistemaPorRol(rol) }],
-        },
-        contents,
-      }),
-    });
-  } catch (err) {
-    throw new Error(describirErrorRed(err, 'Gemini'));
-  }
-
-  const { json: data, texto: textoCrudo } = await leerRespuestaSegura(response);
-  if (!response.ok) {
-    throw new Error(data?.error?.message || textoCrudo || 'Error al consultar la API de Gemini.');
-  }
-
-  const texto = data?.candidates?.[0]?.content?.parts
-    ?.map((p) => p.text)
-    .filter(Boolean)
-    .join('\n');
-
-  return texto || 'Sin respuesta de la IA.';
-}
-
 async function consultarOllama({ promptText, tieneImagen, image, historial = [], rol = 'estudiante' }) {
   const baseUrl = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434')
     .trim()
@@ -646,7 +519,7 @@ app.post('/api/auth', async (req, res) => {
 
 app.post('/api/chat', exigirCorreoUG, async (req, res) => {
   try {
-    const { prompt, image, conversacionId, nombre, rol, provider } = req.body || {};
+    const { prompt, image, conversacionId, nombre, rol } = req.body || {};
     const tieneImagen = Boolean(image && typeof image.base64 === 'string' && image.base64.trim());
     const textoPrompt = typeof prompt === 'string' ? prompt.trim() : '';
 
@@ -684,36 +557,15 @@ app.post('/api/chat', exigirCorreoUG, async (req, res) => {
     }
 
     const rolActivo = normalizarRol(rol || usuarioDb?.rol);
-    const proveedorElegido = resolverProveedorIA(provider);
-    let reply;
+    const proveedorElegido = resolverProveedorIA();
 
-    if (proveedorElegido === 'groq') {
-      reply = await consultarGroq({
-        promptText: promptFinal,
-        tieneImagen,
-        image,
-        historial: historialPrevio,
-        rol: rolActivo,
-      });
-    } else if (proveedorElegido === 'gemini') {
-      reply = await consultarGemini({
-        promptText: promptFinal,
-        tieneImagen,
-        image,
-        historial: historialPrevio,
-        rol: rolActivo,
-      });
-    } else if (proveedorElegido === 'ollama') {
-      reply = await consultarOllama({
-        promptText: promptFinal,
-        tieneImagen,
-        image,
-        historial: historialPrevio,
-        rol: rolActivo,
-      });
-    } else {
-      throw new Error(`Proveedor de IA no soportado: "${proveedorElegido}".`);
-    }
+    const reply = await consultarOllama({
+      promptText: promptFinal,
+      tieneImagen,
+      image,
+      historial: historialPrevio,
+      rol: rolActivo,
+    });
 
     try {
       await guardarMensaje({
