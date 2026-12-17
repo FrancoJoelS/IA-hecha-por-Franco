@@ -19,6 +19,80 @@ function normalizarRol(rol) {
   return limpio === 'profesor' || limpio === 'docente' ? 'profesor' : 'estudiante';
 }
 
+async function responderConGroq(prompt, rolLabel, nombre) {
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) return null;
+
+  const modelo = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  const sistema = `Eres un asistente académico para la Universidad de Guayaquil (UG). Responde en español claro, práctico y directo para un usuario con rol de ${rolLabel}${nombre ? ` (${nombre})` : ''}. Ayuda con dudas académicas, organización de estudios, análisis de rendimiento y consultas docentes/estudiantiles.`;
+
+  const resp = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: modelo,
+      temperature: 0.5,
+      messages: [
+        { role: 'system', content: sistema },
+        { role: 'user', content: prompt },
+      ],
+    }),
+  });
+
+  if (!resp.ok) {
+    const detalle = await resp.text();
+    throw new Error(`Groq API error (${resp.status}): ${detalle}`);
+  }
+
+  const data = await resp.json();
+  return data?.choices?.[0]?.message?.content?.trim() || null;
+}
+
+async function responderConGemini(prompt, rolLabel, nombre) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+
+  const modelo = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const instruccion = `Eres un asistente académico para la Universidad de Guayaquil (UG). Responde en español claro y práctico para un usuario con rol de ${rolLabel}${nombre ? ` (${nombre})` : ''}.`;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: instruccion }],
+      },
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: prompt }],
+        },
+      ],
+    }),
+  });
+
+  if (!resp.ok) {
+    const detalle = await resp.text();
+    throw new Error(`Gemini API error (${resp.status}): ${detalle}`);
+  }
+
+  const data = await resp.json();
+  const partes = data?.candidates?.[0]?.content?.parts || [];
+  const texto = partes.map((p) => p.text || '').join('').trim();
+  return texto || null;
+}
+
+app.get('/api/health', (req, res) => {
+  res.json({
+    ok: true,
+    proveedorConfigurado: Boolean(process.env.GROQ_API_KEY || process.env.GEMINI_API_KEY),
+  });
+});
+
 app.post('/api/auth', (req, res) => {
   const { email, nombre, rol } = req.body || {};
   const correo = String(email || '').trim().toLowerCase();
@@ -41,19 +115,32 @@ app.post('/api/auth', (req, res) => {
 
 app.post('/api/chat', async (req, res) => {
   const { prompt, rol, nombre } = req.body || {};
+  const textoPrompt = String(prompt || '').trim();
 
-  if (!prompt || !String(prompt).trim()) {
+  if (!textoPrompt) {
     return res.status(400).json({ error: 'El prompt es obligatorio.' });
   }
 
+  const rolNormalizado = normalizarRol(rol);
+  const rolLabel = rolNormalizado === 'profesor' ? 'Profesor' : 'Estudiante';
+
   try {
-    const rolLabel = normalizarRol(rol) === 'profesor' ? 'Profesor' : 'Estudiante';
-    return res.json({
-      reply: `Solicitud recibida (${rolLabel}${nombre ? ` - ${nombre}` : ''}). Configura aquí tu proveedor de IA en el servidor para generar respuestas completas.`,
-    });
+    let reply = null;
+
+    if (process.env.GROQ_API_KEY) {
+      reply = await responderConGroq(textoPrompt, rolLabel, nombre);
+    } else if (process.env.GEMINI_API_KEY) {
+      reply = await responderConGemini(textoPrompt, rolLabel, nombre);
+    }
+
+    if (!reply) {
+      reply = `Solicitud recibida (${rolLabel}${nombre ? ` - ${nombre}` : ''}). Agrega GROQ_API_KEY o GEMINI_API_KEY en las variables de entorno de tu servidor para activar respuestas de IA.`;
+    }
+
+    return res.json({ reply });
   } catch (err) {
     console.error('Error en /api/chat:', err);
-    return res.status(500).json({ error: 'Error interno del servidor.' });
+    return res.status(500).json({ error: 'Error al procesar la consulta con el servicio de IA.' });
   }
 });
 
