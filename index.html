@@ -220,4 +220,57 @@
 
             <div id="mensajesDocenteSection" class="card-simple">
               <h3 style="margin-top: 0; margin-bottom: 10px;">Enviar Mensaje o Aviso a un Estudiante</h3>
-              <div style="display: flex; flex-direction: column; gap: 10px
+              <div style="display: flex; flex-direction: column; gap: 10px;">
+                <input
+                  type="email"
+                  id="correoDestinoMensaje"
+                  placeholder="Correo del estudiante (ej. estudiante@ug.edu.ec)"
+                />
+                <textarea
+                  id="textoMensajeDocente"
+                  rows="3"
+                  placeholder="Escribe un aviso o recomendación académica para el estudiante..."
+                ></textarea>
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                  <button id="btnEnviarMensajeDocente" type="button">Enviar mensaje</button>
+                  <span id="estadoMensajeDocente" class="estado"></span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- CHAT Y ASISTENTE IA -->
+          <section id="chatSection" class="card-simple">
+            <h3 style="margin-top: 0;">Asistente Académico IA</h3>
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+              <textarea
+                id="promptInput"
+                rows="3"
+                placeholder="Escribe tu consulta académica, pide un resumen o genera preguntas..."
+              ></textarea>
+              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                <button id="sendBtn" type="button">Enviar consulta</button>
+                <span id="chatStatus" class="estado"></span>
+              </div>
+              <div id="chatOutput" class="estado" style="white-space: pre-wrap; margin-top: 6px;"></div>
+            </div>
+          </section>
+
+          <!-- DESCARGAS COMPARTIDAS -->
+          <section id="sharedDownloadsBox" class="card-simple">
+            <h3 style="margin-top: 0; margin-bottom: 10px;">Descargas y Exportación</h3>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+              <button id="downloadTxtBtn" type="button">Descargar TXT</button>
+              <button id="downloadPdfBtn" type="button">Descargar PDF</button>
+              <button id="downloadDocxBtn" type="button">Descargar DOCX</button>
+              <button id="downloadXlsxBtn" type="button">Descargar XLSX</button>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

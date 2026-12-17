@@ -158,7 +158,42 @@ async function obtenerOCrearMateria(nombreMateria, cursoId = null) {
   return creada?.id || null;
 }
 
-// Espera filas con { nombre, nota, materia (opcional), correo (opcional) } y cursoId opcional
+function parsearTextoCSV(textoCSV) {
+  const lineas = String(textoCSV || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (lineas.length === 0) return [];
+
+  const separador = lineas[0].includes(';') ? ';' : ',';
+  const partesPrimera = lineas[0].split(separador).map((p) => p.trim().toLowerCase());
+  const tieneEncabezado =
+    partesPrimera.includes('nombre') ||
+    partesPrimera.includes('nota') ||
+    partesPrimera.includes('calificacion') ||
+    partesPrimera.includes('calificación');
+
+  const inicio = tieneEncabezado ? 1 : 0;
+  const filas = [];
+
+  for (let i = inicio; i < lineas.length; i++) {
+    const cols = lineas[i].split(separador).map((c) => c.trim().replace(/^"|"$/g, ''));
+    if (cols.length < 2) continue;
+
+    const nombre = cols[0] || '';
+    const notaRaw = cols[1] === '' || cols[1] === undefined ? NaN : Number(cols[1].replace(',', '.'));
+    const materia = cols[2] || 'Evaluación General';
+    const correo = cols[3] || '';
+
+    if (nombre) {
+      filas.push({ nombre, nota: notaRaw, materia, correo });
+    }
+  }
+
+  return filas;
+}
+
 async function subirCSVCalificaciones(filas, cursoId = null) {
   if (!Array.isArray(filas) || filas.length === 0) {
     throw new Error('El archivo CSV no contiene filas válidas.');
@@ -369,7 +404,7 @@ async function enviarMensajeAEstudiante({ correoEstudiante, mensaje, remitente =
     });
     localStorage.setItem(claveLocal, JSON.stringify(previos));
     return true;
-  } catch (err) {
+  } catch {
     throw new Error('No se pudo registrar el mensaje.');
   }
 }
@@ -441,7 +476,6 @@ function descargarReporteCSV(filasEstudiantes, nombreArchivo = 'reporte-califica
   subirDescargaASupabaseStorage(blob, nombreArchivo, correoUsuario);
 }
 
-// Exponer funciones útiles para la interfaz
 window.subirCSVCalificaciones = subirCSVCalificaciones;
 window.cargarDatosEstudiante = cargarDatosEstudiante;
 window.cargarDatosDocente = cargarDatosDocente;
@@ -501,8 +535,7 @@ async function enviarFragmentos(
   for (let i = 0; i < fragmentos.length; i++) {
     if (typeof onProgreso === 'function') onProgreso(i + 1, fragmentos.length);
 
-    const promptFinal =
-      `${promptUsuario}\n\n[Parte ${i + 1} de ${fragmentos.length}]\n${fragmentos[i]}`;
+    const promptFinal = `${promptUsuario}\n\n[Parte ${i + 1} de ${fragmentos.length}]\n${fragmentos[i]}`;
 
     const payload = {
       prompt: promptFinal,
@@ -588,22 +621,51 @@ document.addEventListener('DOMContentLoaded', () => {
   const userBadge = document.querySelector('#userBadge');
   const roleHint = document.querySelector('#roleHint');
 
-  // App principal
+  // Menús y paneles por rol
+  const menuEstudiante = document.querySelector('#menuEstudiante');
+  const menuDocente = document.querySelector('#menuDocente');
+  const vistaEstudiantePanel = document.querySelector('#vistaEstudiantePanel');
+  const vistaDocentePanel = document.querySelector('#vistaDocentePanel');
+
+  // Estudiante
+  const avisoFaltantesEstudiante = document.querySelector('#avisoFaltantesEstudiante');
+  const textoAvisoFaltantes = document.querySelector('#textoAvisoFaltantes');
+  const estPromedio = document.querySelector('#est-promedio');
+  const estAprobadas = document.querySelector('#est-aprobadas');
+  const tablaMateriasEstudiante = document.querySelector('#tabla-materias-estudiante');
+  const listaMensajesEstudiante = document.querySelector('#listaMensajesEstudiante');
+
+  // Docente
+  const filtroCursoSelect = document.querySelector('#filtroCursoSelect');
+  const exportarReporteCsvBtn = document.querySelector('#exportarReporteCsvBtn');
+  const docTotal = document.querySelector('#doc-total');
+  const docAprobados = document.querySelector('#doc-aprobados');
+  const docRiesgo = document.querySelector('#doc-riesgo');
+  const csvCalificacionesInput = document.querySelector('#csvCalificacionesInput');
+  const btnSubirCsvDocente = document.querySelector('#btnSubirCsvDocente');
+  const estadoCsvDocente = document.querySelector('#estadoCsvDocente');
+  const tablaEstudiantesDocente = document.querySelector('#tabla-estudiantes-docente');
+  const correoDestinoMensaje = document.querySelector('#correoDestinoMensaje');
+  const textoMensajeDocente = document.querySelector('#textoMensajeDocente');
+  const btnEnviarMensajeDocente = document.querySelector('#btnEnviarMensajeDocente');
+  const estadoMensajeDocente = document.querySelector('#estadoMensajeDocente');
+
+  // Chat y descargas (compatibles con IDs del index.html actual)
   const fileInput = document.querySelector('#fileInput');
   const fileInfo = document.querySelector('#fileInfo');
   const imagePreviewBox = document.querySelector('#imagePreviewBox');
   const imagePreview = document.querySelector('#imagePreview');
-  const inputPrompt = document.querySelector('#prompt');
+  const inputPrompt = document.querySelector('#promptInput') || document.querySelector('#prompt');
   const sendBtn = document.querySelector('#sendBtn');
   const questionsBtn = document.querySelector('#questionsBtn');
   const formatSelect = document.querySelector('#formatSelect');
   const downloadBtn = document.querySelector('#downloadBtn');
-  const statusEl = document.querySelector('#status');
-  const responseEl = document.querySelector('#response');
-
-  // Descargas compartidas
-  const refreshDownloadsBtn = document.querySelector('#refreshDownloadsBtn');
-  const sharedDownloadsList = document.querySelector('#sharedDownloadsList');
+  const downloadTxtBtn = document.querySelector('#downloadTxtBtn');
+  const downloadPdfBtn = document.querySelector('#downloadPdfBtn');
+  const downloadDocxBtn = document.querySelector('#downloadDocxBtn');
+  const downloadXlsxBtn = document.querySelector('#downloadXlsxBtn');
+  const statusEl = document.querySelector('#chatStatus') || document.querySelector('#status');
+  const responseEl = document.querySelector('#chatOutput') || document.querySelector('#response');
 
   let textoArchivoCargado = '';
   let imagenCargada = null;
@@ -613,12 +675,29 @@ document.addEventListener('DOMContentLoaded', () => {
   let correoAutenticado = '';
   let nombreAutenticado = '';
   let rolAutenticado = 'estudiante';
-  const historialDescargas = [];
+  let ultimosEstudiantesDocente = [];
 
   function setEstadoAuth(mensaje, esError = false) {
     if (!authStatus) return;
     authStatus.textContent = mensaje;
-    authStatus.style.color = esError ? '#f87171' : '';
+    authStatus.style.color = esError ? '#dc2626' : '';
+  }
+
+  function setEstado(mensaje, esError = false) {
+    if (!statusEl) return;
+    statusEl.textContent = mensaje ? `Estado: ${mensaje}` : '';
+    statusEl.style.color = esError ? '#dc2626' : '';
+  }
+
+  function setRespuesta(texto) {
+    ultimaRespuestaIA = texto || '';
+    if (!responseEl) return;
+    responseEl.textContent = ultimaRespuestaIA || '';
+  }
+
+  function setCargando(bloqueado) {
+    if (sendBtn) sendBtn.disabled = bloqueado;
+    if (questionsBtn) questionsBtn.disabled = bloqueado;
   }
 
   function limpiarAdjuntos() {
@@ -645,17 +724,147 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function aplicarInterfazPorRol(rol) {
     const normalizado = normalizarRolFrontend(rol);
+    const esDocente = normalizado === 'profesor';
+
+    if (menuEstudiante) menuEstudiante.style.display = esDocente ? 'none' : 'block';
+    if (menuDocente) menuDocente.style.display = esDocente ? 'block' : 'none';
+    if (vistaEstudiantePanel) vistaEstudiantePanel.style.display = esDocente ? 'none' : 'block';
+    if (vistaDocentePanel) vistaDocentePanel.style.display = esDocente ? 'block' : 'none';
+
     if (roleHint) {
-      roleHint.textContent =
-        normalizado === 'profesor'
-          ? 'Modo Profesor activo: sube listas CSV de calificaciones, envía avisos a estudiantes, revisa cursos y reportes, o crea actividades y guías con IA.'
-          : 'Modo Estudiante activo: consulta tu rendimiento por materia, promedio general, materias aprobadas o pide ayuda paso a paso con IA.';
+      roleHint.textContent = esDocente
+        ? 'Modo Profesor activo: sube listas CSV de calificaciones, envía avisos a estudiantes, revisa cursos y reportes, o crea actividades y guías con IA.'
+        : 'Modo Estudiante activo: consulta tu rendimiento por materia, promedio general, materias aprobadas, mensajes del profesor o pide ayuda con IA.';
     }
+
     if (inputPrompt) {
-      inputPrompt.placeholder =
-        normalizado === 'profesor'
-          ? 'Ejemplo: crea una guía de ejercicios y 10 preguntas de evaluación basadas en este documento...'
-          : 'Ejemplo: explícame este tema paso a paso o dame recomendaciones para mejorar mis notas...';
+      inputPrompt.placeholder = esDocente
+        ? 'Ejemplo: crea una guía de ejercicios y 10 preguntas de evaluación...'
+        : 'Ejemplo: explícame este tema paso a paso o dame recomendaciones para mejorar mis notas...';
+    }
+  }
+
+  async function refrescarPanelEstudiante(correo) {
+    const datosEst = await cargarDatosEstudiante(correo);
+    if (datosEst) {
+      if (estPromedio) {
+        estPromedio.textContent = datosEst.totalMaterias > 0 ? datosEst.promedioGeneral : '—';
+      }
+      if (estAprobadas) {
+        estAprobadas.textContent = `${datosEst.aprobadas}/${datosEst.totalMaterias}`;
+      }
+
+      const sinNota = (datosEst.materias || []).filter((m) => m.nota === null);
+      const enRiesgo = (datosEst.materias || []).filter((m) => m.nota !== null && m.nota < 7);
+
+      if (avisoFaltantesEstudiante && textoAvisoFaltantes) {
+        const avisos = [];
+        if (sinNota.length > 0) {
+          avisos.push(
+            `Tienes ${sinNota.length} materia(s) pendiente(s) de calificación: ${sinNota
+              .map((m) => m.materia)
+              .join(', ')}.`
+          );
+        }
+        if (enRiesgo.length > 0) {
+          avisos.push(
+            `Materias con nota menor a 7.00: ${enRiesgo
+              .map((m) => `${m.materia} (${m.nota})`)
+              .join(', ')}.`
+          );
+        }
+        if (avisos.length > 0) {
+          textoAvisoFaltantes.textContent = avisos.join(' ');
+          avisoFaltantesEstudiante.style.display = 'block';
+        } else {
+          avisoFaltantesEstudiante.style.display = 'none';
+        }
+      }
+
+      if (tablaMateriasEstudiante) {
+        if (!datosEst.materias || datosEst.materias.length === 0) {
+          tablaMateriasEstudiante.innerHTML = `
+            <tr>
+              <td colspan="3" style="padding: 10px;">
+                Aún no hay materias ni calificaciones registradas. Aparecerán aquí cuando tu profesor las suba.
+              </td>
+            </tr>`;
+        } else {
+          tablaMateriasEstudiante.innerHTML = datosEst.materias
+            .map((m) => {
+              const notaTexto = m.nota !== null ? m.nota.toFixed(2) : 'Pendiente';
+              const estadoTexto =
+                m.nota === null ? 'Sin calificar' : m.aprobada ? 'Aprobada' : 'En riesgo';
+              return `
+                <tr>
+                  <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${m.materia}</td>
+                  <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${notaTexto}</td>
+                  <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${estadoTexto}</td>
+                </tr>`;
+            })
+            .join('');
+        }
+      }
+    }
+
+    const mensajes = await cargarMensajesParaEstudiante(correo);
+    if (listaMensajesEstudiante) {
+      if (!mensajes || mensajes.length === 0) {
+        listaMensajesEstudiante.textContent = 'No tienes mensajes del profesor por el momento.';
+      } else {
+        listaMensajesEstudiante.innerHTML = mensajes
+          .map(
+            (msg) => `
+              <div style="padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 8px;">
+                <div style="font-size: 0.82rem; opacity: 0.75; margin-bottom: 4px;">
+                  <strong>${msg.remitente || 'Profesor'}</strong>${msg.fecha ? ` · ${msg.fecha}` : ''}
+                </div>
+                <div>${msg.mensaje}</div>
+              </div>`
+          )
+          .join('');
+      }
+    }
+  }
+
+  async function refrescarPanelDocente(cursoId = null) {
+    const datosDoc = await cargarDatosDocente(cursoId);
+    if (!datosDoc) return;
+
+    ultimosEstudiantesDocente = datosDoc.estudiantes || [];
+
+    if (filtroCursoSelect) {
+      const valorActual = filtroCursoSelect.value;
+      filtroCursoSelect.innerHTML = '<option value="">Todos los cursos</option>';
+      for (const c of datosDoc.cursos || []) {
+        const opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = c.paralelo ? `${c.nombre} (${c.paralelo})` : c.nombre;
+        filtroCursoSelect.appendChild(opt);
+      }
+      if (valorActual) filtroCursoSelect.value = valorActual;
+    }
+
+    if (docTotal) docTotal.textContent = datosDoc.totalEstudiantes;
+    if (docAprobados) docAprobados.textContent = datosDoc.aprobados;
+    if (docRiesgo) docRiesgo.textContent = datosDoc.enRiesgo;
+
+    if (tablaEstudiantesDocente) {
+      if (ultimosEstudiantesDocente.length === 0) {
+        tablaEstudiantesDocente.innerHTML =
+          '<tr><td colspan="3" style="padding: 8px;">Sin estudiantes cargados aún.</td></tr>';
+      } else {
+        tablaEstudiantesDocente.innerHTML = ultimosEstudiantesDocente
+          .map(
+            (est) => `
+              <tr>
+                <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${est.nombre} (${est.correo})</td>
+                <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${est.promedio.toFixed(2)}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${est.estado}</td>
+              </tr>`
+          )
+          .join('');
+      }
     }
   }
 
@@ -685,31 +894,15 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `Usuario: ${nombreAutenticado} (${correoAutenticado}) · Rol: ${textoRol}`
         : `Usuario: ${nombreAutenticado} · Rol: ${textoRol}`;
     }
+
     aplicarInterfazPorRol(rolAutenticado);
-    renderizarDescargasCompartidas();
 
     if (correoAutenticado) {
       await sincronizarPerfilEnSupabase(nombreAutenticado, correoAutenticado, rolAutenticado);
       if (rolAutenticado === 'estudiante') {
-        const datosEst = await cargarDatosEstudiante(correoAutenticado);
-        if (datosEst) {
-          const promEl = document.querySelector('#est-promedio');
-          const aprobEl = document.querySelector('#est-aprobadas');
-          if (promEl && datosEst.totalMaterias > 0) promEl.textContent = datosEst.promedioGeneral;
-          if (aprobEl && datosEst.totalMaterias > 0) {
-            aprobEl.textContent = `${datosEst.aprobadas}/${datosEst.totalMaterias}`;
-          }
-        }
+        await refrescarPanelEstudiante(correoAutenticado);
       } else {
-        const datosDoc = await cargarDatosDocente();
-        if (datosDoc) {
-          const totEl = document.querySelector('#doc-total');
-          const aprEl = document.querySelector('#doc-aprobados');
-          const rieEl = document.querySelector('#doc-riesgo');
-          if (totEl) totEl.textContent = datosDoc.totalEstudiantes;
-          if (aprEl) aprEl.textContent = datosDoc.aprobados;
-          if (rieEl) rieEl.textContent = datosDoc.enRiesgo;
-        }
+        await refrescarPanelDocente(filtroCursoSelect?.value || null);
       }
     }
   }
@@ -727,21 +920,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (loginBox) loginBox.style.display = 'block';
     if (authPassword) authPassword.value = '';
     setEstadoAuth('Sesión cerrada.');
-  }
-
-  function renderizarDescargasCompartidas() {
-    if (!sharedDownloadsList) return;
-    if (historialDescargas.length === 0) {
-      sharedDownloadsList.textContent = 'Aún no hay archivos descargados en esta sesión.';
-      return;
-    }
-
-    sharedDownloadsList.innerHTML = historialDescargas
-      .map(
-        (item) =>
-          `<div>• <strong>${item.nombre}</strong> (${item.hora}) — ${etiquetaRol(item.rol)}</div>`
-      )
-      .join('');
   }
 
   // Restaurar sesión previa si existe y es válida
@@ -838,11 +1016,7 @@ document.addEventListener('DOMContentLoaded', () => {
             : `Sesión iniciada (${etiquetaRol(rolFinal)}).`
         );
         await abrirAppPrincipal(etiquetaUsuario, correo, rolFinal);
-      } catch (err) {
-        if (!esCorreoInstitucionalUG(correo)) {
-          setEstadoAuth('Solo se permiten correos institucionales (@ug.edu.ec).', true);
-          return;
-        }
+      } catch {
         const etiquetaUsuario = nombre || correo.split('@')[0];
         setEstadoAuth(modoRegistro ? 'Cuenta creada.' : 'Sesión iniciada.');
         await abrirAppPrincipal(etiquetaUsuario, correo, rolElegido);
@@ -856,30 +1030,101 @@ document.addEventListener('DOMContentLoaded', () => {
     logoutBtn.addEventListener('click', cerrarSesion);
   }
 
-  if (refreshDownloadsBtn) {
-    refreshDownloadsBtn.addEventListener('click', renderizarDescargasCompartidas);
+  // Eventos del panel docente
+  if (filtroCursoSelect) {
+    filtroCursoSelect.addEventListener('change', async () => {
+      await refrescarPanelDocente(filtroCursoSelect.value || null);
+    });
   }
 
-  function setEstado(mensaje, esError = false) {
-    if (!statusEl) return;
-    statusEl.textContent = `Estado: ${mensaje}`;
-    statusEl.style.color = esError ? '#f87171' : '';
+  if (exportarReporteCsvBtn) {
+    exportarReporteCsvBtn.addEventListener('click', () => {
+      if (!ultimosEstudiantesDocente || ultimosEstudiantesDocente.length === 0) {
+        if (estadoCsvDocente) estadoCsvDocente.textContent = 'No hay datos cargados para exportar.';
+        return;
+      }
+      descargarReporteCSV(
+        ultimosEstudiantesDocente,
+        'reporte-calificaciones-ug.csv',
+        correoAutenticado
+      );
+    });
   }
 
-  function setRespuesta(texto) {
-    ultimaRespuestaIA = texto || '';
-    if (!responseEl) return;
-    responseEl.textContent = ultimaRespuestaIA || 'Sin respuesta de la IA.';
+  if (btnSubirCsvDocente && csvCalificacionesInput) {
+    btnSubirCsvDocente.addEventListener('click', () => {
+      csvCalificacionesInput.click();
+    });
+
+    csvCalificacionesInput.addEventListener('change', async (e) => {
+      const archivo = e.target.files?.[0];
+      if (!archivo) return;
+
+      try {
+        if (estadoCsvDocente) estadoCsvDocente.textContent = `Procesando ${archivo.name}...`;
+        const texto = await archivo.text();
+        const filas = parsearTextoCSV(texto);
+        const cursoSeleccionado = filtroCursoSelect?.value || null;
+        const resultado = await subirCSVCalificaciones(filas, cursoSeleccionado);
+
+        if (estadoCsvDocente) {
+          estadoCsvDocente.textContent = `Guardados: ${resultado.guardados} registro(s).${
+            resultado.errores.length > 0 ? ` Observaciones: ${resultado.errores.join(' | ')}` : ''
+          }`;
+        }
+        await refrescarPanelDocente(cursoSeleccionado);
+      } catch (err) {
+        if (estadoCsvDocente) {
+          estadoCsvDocente.textContent = `Error al subir CSV: ${err.message}`;
+        }
+      } finally {
+        csvCalificacionesInput.value = '';
+      }
+    });
   }
 
-  function setCargando(bloqueado) {
-    if (sendBtn) sendBtn.disabled = bloqueado;
-    if (questionsBtn) questionsBtn.disabled = bloqueado;
+  if (btnEnviarMensajeDocente) {
+    btnEnviarMensajeDocente.addEventListener('click', async () => {
+      const destino = (correoDestinoMensaje?.value || '').trim().toLowerCase();
+      const mensaje = (textoMensajeDocente?.value || '').trim();
+
+      if (!destino || !esCorreoInstitucionalUG(destino)) {
+        if (estadoMensajeDocente) {
+          estadoMensajeDocente.textContent = 'Ingresa un correo institucional válido (@ug.edu.ec).';
+        }
+        return;
+      }
+      if (!mensaje) {
+        if (estadoMensajeDocente) {
+          estadoMensajeDocente.textContent = 'Escribe un mensaje antes de enviar.';
+        }
+        return;
+      }
+
+      btnEnviarMensajeDocente.disabled = true;
+      try {
+        await enviarMensajeAEstudiante({
+          correoEstudiante: destino,
+          mensaje,
+          remitente: correoAutenticado || 'profesor@ug.edu.ec',
+        });
+        if (textoMensajeDocente) textoMensajeDocente.value = '';
+        if (estadoMensajeDocente) {
+          estadoMensajeDocente.textContent = `Mensaje enviado a ${destino}.`;
+        }
+      } catch (err) {
+        if (estadoMensajeDocente) {
+          estadoMensajeDocente.textContent = `Error al enviar mensaje: ${err.message}`;
+        }
+      } finally {
+        btnEnviarMensajeDocente.disabled = false;
+      }
+    });
   }
 
+  // Archivos y chat
   async function procesarArchivo(file) {
     limpiarAdjuntos();
-
     if (!file) {
       if (fileInfo) fileInfo.textContent = 'Ningún archivo cargado';
       return;
@@ -889,13 +1134,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (file.type && file.type.startsWith('image/')) {
         setEstado(`Cargando imagen ${file.name}...`);
         const base64 = await archivoABase64(file);
-        imagenCargada = {
-          base64,
-          mimeType: 'image/jpeg',
-          name: file.name,
-        };
+        imagenCargada = { base64, mimeType: 'image/jpeg', name: file.name };
         mostrarVistaPreviaImagen(file);
-
         if (fileInfo) {
           const kb = Math.max(1, Math.round(file.size / 1024));
           fileInfo.textContent = `${file.name} (${kb} KB · Imagen lista)`;
@@ -908,10 +1148,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const texto = await extraerTextoDeArchivo(file);
       textoArchivoCargado = texto;
       window.textoPdfExtraido = texto;
-
-      if (fileInfo) {
-        fileInfo.textContent = `${file.name} (${texto.length} caracteres listos)`;
-      }
+      if (fileInfo) fileInfo.textContent = `${file.name} (${texto.length} caracteres listos)`;
       setEstado('Listo');
     } catch (err) {
       console.error(err);
@@ -927,7 +1164,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Permitir pegar capturas o imágenes con Ctrl + V
   window.addEventListener('paste', async (e) => {
     const clipboardData = e.clipboardData || window.clipboardData;
     if (!clipboardData) return;
@@ -976,9 +1212,9 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         promptFinal = esModoPreguntas
           ? rolAutenticado === 'profesor'
-            ? 'Genera preguntas de evaluación y comprensión basadas en el documento'
-            : 'Genera preguntas clave de estudio basadas en el documento'
-          : 'Analiza el contenido proporcionado';
+            ? 'Genera preguntas de evaluación y comprensión basadas en el documento.'
+            : 'Genera preguntas clave de estudio basadas en el documento.'
+          : 'Analiza el contenido proporcionado.';
       }
     }
 
@@ -1013,20 +1249,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function registrarDescarga(nombreArchivo) {
-    const hora = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    historialDescargas.unshift({ nombre: nombreArchivo, hora, rol: rolAutenticado });
-    renderizarDescargasCompartidas();
-  }
-
-  async function descargarArchivo() {
+  async function descargarArchivo(formatoForzado = null) {
     const contenido = (ultimaRespuestaIA || responseEl?.textContent || '').trim();
-    if (!contenido || contenido === 'Aquí aparecerá la respuesta de la IA.') {
+    if (!contenido) {
       setEstado('No hay contenido generado para descargar.', true);
       return;
     }
 
-    const formato = (formatSelect?.value || 'txt').toLowerCase();
+    const formato = (formatoForzado || formatSelect?.value || 'txt').toLowerCase();
 
     if (formato === 'pdf' && window.jspdf?.jsPDF) {
       const { jsPDF } = window.jspdf;
@@ -1037,7 +1267,6 @@ document.addEventListener('DOMContentLoaded', () => {
       const blob = doc.output('blob');
       doc.save(nombre);
       await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
-      registrarDescarga(nombre);
       setEstado('PDF descargado.');
       return;
     }
@@ -1050,7 +1279,6 @@ document.addEventListener('DOMContentLoaded', () => {
       const nombre = 'respuesta-ia.docx';
       dispararDescargaBlob(blob, nombre);
       await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
-      registrarDescarga(nombre);
       setEstado('Word (.docx) descargado.');
       return;
     }
@@ -1068,7 +1296,6 @@ document.addEventListener('DOMContentLoaded', () => {
         nombre,
         correoAutenticado
       );
-      registrarDescarga(nombre);
       setEstado('Excel (.xlsx) descargado.');
       return;
     }
@@ -1078,7 +1305,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const blob = new Blob([contenido], { type: 'text/plain;charset=utf-8' });
     dispararDescargaBlob(blob, nombre);
     await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
-    registrarDescarga(nombre);
     setEstado(`Archivo .${ext} descargado.`);
   }
 
@@ -1094,6 +1320,18 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   if (downloadBtn) {
-    downloadBtn.addEventListener('click', descargarArchivo);
+    downloadBtn.addEventListener('click', () => descargarArchivo());
+  }
+  if (downloadTxtBtn) {
+    downloadTxtBtn.addEventListener('click', () => descargarArchivo('txt'));
+  }
+  if (downloadPdfBtn) {
+    downloadPdfBtn.addEventListener('click', () => descargarArchivo('pdf'));
+  }
+  if (downloadDocxBtn) {
+    downloadDocxBtn.addEventListener('click', () => descargarArchivo('docx'));
+  }
+  if (downloadXlsxBtn) {
+    downloadXlsxBtn.addEventListener('click', () => descargarArchivo('xlsx'));
   }
 });
