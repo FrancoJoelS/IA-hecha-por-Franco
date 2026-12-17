@@ -1,10 +1,10 @@
 // ==========================================
 // CONFIGURACIÓN DE SUPABASE
-// Reemplaza SUPABASE_ANON_KEY con tu Publishable key (sb_publishable_...) en Supabase -> API Keys
 // ==========================================
 const SUPABASE_URL = 'https://zivloatnkxfrqftmescr.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_rltlFWAQo_zAmEd4lg8avQ_8dLOTCh-';
 const SUPABASE_BUCKET_DESCARGAS = 'descargas';
+const TABLA_MENSAJES_DOCENTE = 'mensajes_docente';
 
 let supabaseClient = null;
 if (
@@ -75,8 +75,19 @@ function archivoABase64(file, maxAncho = 1024, calidad = 0.8) {
   });
 }
 
+function dispararDescargaBlob(blob, nombreArchivo) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombreArchivo;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 // ==========================================
-// FUNCIONES DE SUPABASE (PERFILES, NOTAS, CSV Y STORAGE)
+// FUNCIONES DE SUPABASE (PERFILES, NOTAS, MENSAJES, CSV Y STORAGE)
 // ==========================================
 async function sincronizarPerfilEnSupabase(nombre, correo, rolFrontend) {
   if (!supabaseClient || !correo) return null;
@@ -239,17 +250,24 @@ async function cargarDatosEstudiante(correoEstudiante) {
     .select('id, nota, materia_id, materias(nombre)')
     .eq('estudiante_id', perfil.id);
 
-  const lista = (notas || []).map((n) => ({
-    materia: n.materias?.nombre || 'Materia',
-    nota: Number(n.nota),
-    aprobada: Number(n.nota) >= 7,
-  }));
+  const lista = (notas || []).map((n) => {
+    const tieneNota = n.nota !== null && n.nota !== undefined && !Number.isNaN(Number(n.nota));
+    const valorNota = tieneNota ? Number(n.nota) : null;
+    return {
+      materia: n.materias?.nombre || 'Materia',
+      nota: valorNota,
+      aprobada: valorNota !== null ? valorNota >= 7 : false,
+    };
+  });
 
+  const materiasConNota = lista.filter((m) => m.nota !== null);
   const totalMaterias = lista.length;
-  const aprobadas = lista.filter((m) => m.aprobada).length;
+  const aprobadas = materiasConNota.filter((m) => m.aprobada).length;
   const promedioGeneral =
-    totalMaterias > 0
-      ? Number((lista.reduce((acc, item) => acc + item.nota, 0) / totalMaterias).toFixed(2))
+    materiasConNota.length > 0
+      ? Number(
+          (materiasConNota.reduce((acc, item) => acc + item.nota, 0) / materiasConNota.length).toFixed(2)
+        )
       : 0;
 
   return {
@@ -285,6 +303,7 @@ async function cargarDatosDocente(cursoId = null) {
 
   const notasPorEstudiante = new Map();
   for (const c of calificaciones || []) {
+    if (c.nota === null || c.nota === undefined || Number.isNaN(Number(c.nota))) continue;
     if (!notasPorEstudiante.has(c.estudiante_id)) {
       notasPorEstudiante.set(c.estudiante_id, []);
     }
@@ -320,6 +339,69 @@ async function cargarDatosDocente(cursoId = null) {
   };
 }
 
+async function enviarMensajeAEstudiante({ correoEstudiante, mensaje, remitente = 'profesor@ug.edu.ec' }) {
+  const destino = String(correoEstudiante || '').trim().toLowerCase();
+  const texto = String(mensaje || '').trim();
+  if (!destino || !texto) {
+    throw new Error('Correo y mensaje son obligatorios.');
+  }
+
+  if (supabaseClient) {
+    const { error } = await supabaseClient.from(TABLA_MENSAJES_DOCENTE).insert([
+      {
+        correo_estudiante: destino,
+        remitente: String(remitente || 'profesor@ug.edu.ec').trim().toLowerCase(),
+        mensaje: texto,
+      },
+    ]);
+
+    if (!error) return true;
+    console.warn('No se guardó mensaje en Supabase, usando respaldo local:', error.message);
+  }
+
+  try {
+    const claveLocal = `mensajes_ug_${destino}`;
+    const previos = JSON.parse(localStorage.getItem(claveLocal) || '[]');
+    previos.unshift({
+      remitente,
+      mensaje: texto,
+      fecha: new Date().toLocaleString(),
+    });
+    localStorage.setItem(claveLocal, JSON.stringify(previos));
+    return true;
+  } catch (err) {
+    throw new Error('No se pudo registrar el mensaje.');
+  }
+}
+
+async function cargarMensajesParaEstudiante(correoEstudiante) {
+  const destino = String(correoEstudiante || '').trim().toLowerCase();
+  if (!destino) return [];
+
+  if (supabaseClient) {
+    const { data, error } = await supabaseClient
+      .from(TABLA_MENSAJES_DOCENTE)
+      .select('remitente, mensaje, created_at')
+      .eq('correo_estudiante', destino)
+      .order('created_at', { ascending: false });
+
+    if (!error && Array.isArray(data)) {
+      return data.map((item) => ({
+        remitente: item.remitente || 'Profesor',
+        mensaje: item.mensaje || '',
+        fecha: item.created_at ? new Date(item.created_at).toLocaleString() : '',
+      }));
+    }
+  }
+
+  try {
+    const claveLocal = `mensajes_ug_${destino}`;
+    return JSON.parse(localStorage.getItem(claveLocal) || '[]');
+  } catch {
+    return [];
+  }
+}
+
 async function subirDescargaASupabaseStorage(blob, nombreArchivo, correoUsuario = '') {
   if (!supabaseClient || !blob) return false;
   try {
@@ -340,7 +422,7 @@ async function subirDescargaASupabaseStorage(blob, nombreArchivo, correoUsuario 
   }
 }
 
-function descargarReporteCSV(filasEstudiantes, nombreArchivo = 'reporte-calificaciones-ug.csv') {
+function descargarReporteCSV(filasEstudiantes, nombreArchivo = 'reporte-calificaciones-ug.csv', correoUsuario = '') {
   if (!Array.isArray(filasEstudiantes) || filasEstudiantes.length === 0) return;
   const encabezados = ['Nombre', 'Correo', 'Promedio', 'Estado'];
   const lineas = [
@@ -355,15 +437,8 @@ function descargarReporteCSV(filasEstudiantes, nombreArchivo = 'reporte-califica
     ),
   ];
   const blob = new Blob([lineas.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = nombreArchivo;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-  subirDescargaASupabaseStorage(blob, nombreArchivo);
+  dispararDescargaBlob(blob, nombreArchivo);
+  subirDescargaASupabaseStorage(blob, nombreArchivo, correoUsuario);
 }
 
 // Exponer funciones útiles para la interfaz
@@ -371,9 +446,11 @@ window.subirCSVCalificaciones = subirCSVCalificaciones;
 window.cargarDatosEstudiante = cargarDatosEstudiante;
 window.cargarDatosDocente = cargarDatosDocente;
 window.descargarReporteCSV = descargarReporteCSV;
+window.enviarMensajeAEstudiante = enviarMensajeAEstudiante;
+window.cargarMensajesParaEstudiante = cargarMensajesParaEstudiante;
 
 // ==========================================
-// ENVÍO A OLLAMA (/api/chat) Y EXTRACCIÓN DE ARCHIVOS
+// ENVÍO A /api/chat Y EXTRACCIÓN DE ARCHIVOS
 // ==========================================
 async function enviarFragmentos(
   textoArchivo,
@@ -571,7 +648,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (roleHint) {
       roleHint.textContent =
         normalizado === 'profesor'
-          ? 'Modo Profesor activo: sube listas CSV de calificaciones, revisa cursos y reportes, o crea actividades y guías con IA.'
+          ? 'Modo Profesor activo: sube listas CSV de calificaciones, envía avisos a estudiantes, revisa cursos y reportes, o crea actividades y guías con IA.'
           : 'Modo Estudiante activo: consulta tu rendimiento por materia, promedio general, materias aprobadas o pide ayuda paso a paso con IA.';
     }
     if (inputPrompt) {
@@ -916,8 +993,8 @@ document.addEventListener('DOMContentLoaded', () => {
         (actual, total) => {
           setEstado(
             total > 1
-              ? `Procesando parte ${actual} de ${total} con Ollama...`
-              : 'Consultando a Ollama...'
+              ? `Procesando parte ${actual} de ${total}...`
+              : 'Consultando a la IA...'
           );
         },
         imagenCargada,
@@ -982,7 +1059,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const filas = contenido.split('\n').map((linea) => [linea]);
       const hoja = window.XLSX.utils.aoa_to_sheet(filas);
       const libro = window.XLSX.utils.book_new();
-      window.XLSX.utils.book_append_sheet(libro, hoja, 'Respuesta');
+      window.XLSX.utils.book_append_sheet(libro, hoja, 'Respuesta IA');
       const nombre = 'respuesta-ia.xlsx';
       window.XLSX.writeFile(libro, nombre);
       const wbout = window.XLSX.write(libro, { bookType: 'xlsx', type: 'array' });
@@ -1003,17 +1080,6 @@ document.addEventListener('DOMContentLoaded', () => {
     await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
     registrarDescarga(nombre);
     setEstado(`Archivo .${ext} descargado.`);
-  }
-
-  function dispararDescargaBlob(blob, nombreArchivo) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = nombreArchivo;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
   }
 
   if (sendBtn) {
