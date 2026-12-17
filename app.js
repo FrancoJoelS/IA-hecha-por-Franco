@@ -1,3 +1,23 @@
+// ==========================================
+// CONFIGURACIÓN DE SUPABASE
+// Reemplaza SUPABASE_ANON_KEY con tu Publishable key (sb_publishable_...) en Supabase -> API Keys
+// ==========================================
+const SUPABASE_URL = 'https://zivloatnkxfrqftmescr.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_rltlFWAQo_zAmEd4lg8avQ_8dLOTCh-';
+const SUPABASE_BUCKET_DESCARGAS = 'descargas';
+
+let supabaseClient = null;
+if (
+  window.supabase &&
+  typeof window.supabase.createClient === 'function' &&
+  SUPABASE_URL &&
+  !SUPABASE_URL.startsWith('TU_') &&
+  SUPABASE_ANON_KEY &&
+  !SUPABASE_ANON_KEY.startsWith('TU_')
+) {
+  supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+}
+
 function dividirTexto(texto, tamanoMaximo = 12000) {
   if (!texto) return [];
   const fragmentos = [];
@@ -17,6 +37,10 @@ function normalizarRolFrontend(rol) {
   if (typeof rol !== 'string') return 'estudiante';
   const limpio = rol.trim().toLowerCase();
   return limpio === 'profesor' || limpio === 'docente' ? 'profesor' : 'estudiante';
+}
+
+function rolParaSupabase(rol) {
+  return normalizarRolFrontend(rol) === 'profesor' ? 'docente' : 'estudiante';
 }
 
 function etiquetaRol(rol) {
@@ -51,6 +75,306 @@ function archivoABase64(file, maxAncho = 1024, calidad = 0.8) {
   });
 }
 
+// ==========================================
+// FUNCIONES DE SUPABASE (PERFILES, NOTAS, CSV Y STORAGE)
+// ==========================================
+async function sincronizarPerfilEnSupabase(nombre, correo, rolFrontend) {
+  if (!supabaseClient || !correo) return null;
+  const rolBD = rolParaSupabase(rolFrontend);
+  const nombreLimpio = (nombre || correo.split('@')[0]).trim();
+
+  try {
+    const { data: existente, error: errSelect } = await supabaseClient
+      .from('perfiles')
+      .select('id, nombre, correo, rol, curso_id')
+      .eq('correo', correo.trim().toLowerCase())
+      .maybeSingle();
+
+    if (errSelect) {
+      console.warn('No se pudo consultar perfil en Supabase:', errSelect.message);
+      return null;
+    }
+
+    if (existente) {
+      const { data: actualizado } = await supabaseClient
+        .from('perfiles')
+        .update({ nombre: nombreLimpio || existente.nombre, rol: rolBD })
+        .eq('id', existente.id)
+        .select()
+        .single();
+      return actualizado || existente;
+    }
+
+    const { data: creado, error: errInsert } = await supabaseClient
+      .from('perfiles')
+      .insert([{ nombre: nombreLimpio, correo: correo.trim().toLowerCase(), rol: rolBD }])
+      .select()
+      .single();
+
+    if (errInsert) {
+      console.warn('No se pudo crear perfil en Supabase:', errInsert.message);
+      return null;
+    }
+    return creado;
+  } catch (err) {
+    console.warn('Error en sincronizarPerfilEnSupabase:', err);
+    return null;
+  }
+}
+
+async function obtenerOCrearMateria(nombreMateria, cursoId = null) {
+  if (!supabaseClient) return null;
+  const nombreLimpio = (nombreMateria || 'General').trim();
+
+  const { data: existente } = await supabaseClient
+    .from('materias')
+    .select('id, nombre, curso_id')
+    .ilike('nombre', nombreLimpio)
+    .maybeSingle();
+
+  if (existente) return existente.id;
+
+  const { data: creada, error } = await supabaseClient
+    .from('materias')
+    .insert([{ nombre: nombreLimpio, curso_id: cursoId }])
+    .select('id')
+    .single();
+
+  if (error) {
+    console.warn('Error creando materia en Supabase:', error.message);
+    return null;
+  }
+  return creada?.id || null;
+}
+
+// Espera filas con { nombre, nota, materia (opcional), correo (opcional) } y cursoId opcional
+async function subirCSVCalificaciones(filas, cursoId = null) {
+  if (!Array.isArray(filas) || filas.length === 0) {
+    throw new Error('El archivo CSV no contiene filas válidas.');
+  }
+  if (!supabaseClient) {
+    throw new Error('Supabase no está configurado. Revisa SUPABASE_URL y SUPABASE_ANON_KEY.');
+  }
+
+  let guardados = 0;
+  const errores = [];
+
+  for (const fila of filas) {
+    const nombre = (fila.nombre || '').trim();
+    const nota = Number(fila.nota);
+    const nombreMateria = (fila.materia || 'Evaluación General').trim();
+
+    if (!nombre || Number.isNaN(nota) || nota < 0 || nota > 10) {
+      errores.push(`Fila omitida (${nombre || 'sin nombre'}): nota inválida.`);
+      continue;
+    }
+
+    const correo = (
+      fila.correo || `${nombre.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@ug.edu.ec`
+    ).toLowerCase();
+
+    let { data: perfil } = await supabaseClient
+      .from('perfiles')
+      .select('id')
+      .eq('correo', correo)
+      .maybeSingle();
+
+    if (!perfil) {
+      const { data: nuevoPerfil, error: errPerfil } = await supabaseClient
+        .from('perfiles')
+        .insert([
+          {
+            nombre,
+            correo,
+            rol: 'estudiante',
+            curso_id: cursoId || null,
+          },
+        ])
+        .select('id')
+        .single();
+
+      if (errPerfil) {
+        errores.push(`Error perfil ${nombre}: ${errPerfil.message}`);
+        continue;
+      }
+      perfil = nuevoPerfil;
+    } else if (cursoId) {
+      await supabaseClient.from('perfiles').update({ curso_id: cursoId }).eq('id', perfil.id);
+    }
+
+    const materiaId = await obtenerOCrearMateria(nombreMateria, cursoId);
+    const { error: errCal } = await supabaseClient.from('calificaciones').insert([
+      {
+        estudiante_id: perfil.id,
+        materia_id: materiaId,
+        nota,
+      },
+    ]);
+
+    if (errCal) {
+      errores.push(`Error nota ${nombre}: ${errCal.message}`);
+    } else {
+      guardados++;
+    }
+  }
+
+  return { guardados, errores };
+}
+
+async function cargarDatosEstudiante(correoEstudiante) {
+  if (!supabaseClient || !correoEstudiante) return null;
+
+  const { data: perfil } = await supabaseClient
+    .from('perfiles')
+    .select('id, nombre, correo, curso_id')
+    .eq('correo', correoEstudiante.trim().toLowerCase())
+    .maybeSingle();
+
+  if (!perfil) {
+    return { perfil: null, materias: [], promedioGeneral: 0, aprobadas: 0, totalMaterias: 0 };
+  }
+
+  const { data: notas } = await supabaseClient
+    .from('calificaciones')
+    .select('id, nota, materia_id, materias(nombre)')
+    .eq('estudiante_id', perfil.id);
+
+  const lista = (notas || []).map((n) => ({
+    materia: n.materias?.nombre || 'Materia',
+    nota: Number(n.nota),
+    aprobada: Number(n.nota) >= 7,
+  }));
+
+  const totalMaterias = lista.length;
+  const aprobadas = lista.filter((m) => m.aprobada).length;
+  const promedioGeneral =
+    totalMaterias > 0
+      ? Number((lista.reduce((acc, item) => acc + item.nota, 0) / totalMaterias).toFixed(2))
+      : 0;
+
+  return {
+    perfil,
+    materias: lista,
+    promedioGeneral,
+    aprobadas,
+    totalMaterias,
+  };
+}
+
+async function cargarDatosDocente(cursoId = null) {
+  if (!supabaseClient) return null;
+
+  const { data: cursos } = await supabaseClient
+    .from('cursos')
+    .select('id, nombre, paralelo')
+    .order('nombre');
+
+  let consultaEstudiantes = supabaseClient
+    .from('perfiles')
+    .select('id, nombre, correo, curso_id')
+    .eq('rol', 'estudiante');
+
+  if (cursoId) {
+    consultaEstudiantes = consultaEstudiantes.eq('curso_id', cursoId);
+  }
+
+  const { data: estudiantes } = await consultaEstudiantes;
+  const { data: calificaciones } = await supabaseClient
+    .from('calificaciones')
+    .select('estudiante_id, nota');
+
+  const notasPorEstudiante = new Map();
+  for (const c of calificaciones || []) {
+    if (!notasPorEstudiante.has(c.estudiante_id)) {
+      notasPorEstudiante.set(c.estudiante_id, []);
+    }
+    notasPorEstudiante.get(c.estudiante_id).push(Number(c.nota));
+  }
+
+  const resumenEstudiantes = (estudiantes || []).map((est) => {
+    const notasEst = notasPorEstudiante.get(est.id) || [];
+    const promedio =
+      notasEst.length > 0
+        ? Number((notasEst.reduce((a, b) => a + b, 0) / notasEst.length).toFixed(2))
+        : 0;
+    return {
+      id: est.id,
+      nombre: est.nombre,
+      correo: est.correo,
+      curso_id: est.curso_id,
+      promedio,
+      estado: promedio >= 7 ? 'Aprobado' : 'En riesgo',
+    };
+  });
+
+  const totalEstudiantes = resumenEstudiantes.length;
+  const aprobados = resumenEstudiantes.filter((e) => e.promedio >= 7).length;
+  const enRiesgo = totalEstudiantes - aprobados;
+
+  return {
+    cursos: cursos || [],
+    estudiantes: resumenEstudiantes,
+    totalEstudiantes,
+    aprobados,
+    enRiesgo,
+  };
+}
+
+async function subirDescargaASupabaseStorage(blob, nombreArchivo, correoUsuario = '') {
+  if (!supabaseClient || !blob) return false;
+  try {
+    const carpeta = correoUsuario ? correoUsuario.replace(/[^a-z0-9@._-]/gi, '_') : 'general';
+    const ruta = `${carpeta}/${Date.now()}_${nombreArchivo}`;
+    const { error } = await supabaseClient.storage
+      .from(SUPABASE_BUCKET_DESCARGAS)
+      .upload(ruta, blob, { upsert: false });
+
+    if (error) {
+      console.warn('No se subió el archivo a Supabase Storage:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('Error subiendo descarga a Supabase Storage:', err);
+    return false;
+  }
+}
+
+function descargarReporteCSV(filasEstudiantes, nombreArchivo = 'reporte-calificaciones-ug.csv') {
+  if (!Array.isArray(filasEstudiantes) || filasEstudiantes.length === 0) return;
+  const encabezados = ['Nombre', 'Correo', 'Promedio', 'Estado'];
+  const lineas = [
+    encabezados.join(','),
+    ...filasEstudiantes.map((f) =>
+      [
+        `"${String(f.nombre || '').replace(/"/g, '""')}"`,
+        `"${String(f.correo || '').replace(/"/g, '""')}"`,
+        f.promedio ?? 0,
+        `"${String(f.estado || '').replace(/"/g, '""')}"`,
+      ].join(',')
+    ),
+  ];
+  const blob = new Blob([lineas.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombreArchivo;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  subirDescargaASupabaseStorage(blob, nombreArchivo);
+}
+
+// Exponer funciones útiles para la interfaz
+window.subirCSVCalificaciones = subirCSVCalificaciones;
+window.cargarDatosEstudiante = cargarDatosEstudiante;
+window.cargarDatosDocente = cargarDatosDocente;
+window.descargarReporteCSV = descargarReporteCSV;
+
+// ==========================================
+// ENVÍO A OLLAMA (/api/chat) Y EXTRACCIÓN DE ARCHIVOS
+// ==========================================
 async function enviarFragmentos(
   textoArchivo,
   promptUsuario,
@@ -79,7 +403,7 @@ async function enviarFragmentos(
       nombre: nombreUsuario,
     };
     if (imagenAdjunta) {
-      payload.image = imagenAdjunta; // { base64, mimeType, name }
+      payload.image = imagenAdjunta;
     }
 
     const response = await fetch(endpointUrl, {
@@ -165,6 +489,9 @@ async function extraerTextoDeArchivo(file) {
   return (await file.text()).trim();
 }
 
+// ==========================================
+// INICIALIZACIÓN DE INTERFAZ Y EVENTOS
+// ==========================================
 document.addEventListener('DOMContentLoaded', () => {
   const STORAGE_KEY = 'ia_franco_ug_sesion';
 
@@ -202,7 +529,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const sharedDownloadsList = document.querySelector('#sharedDownloadsList');
 
   let textoArchivoCargado = '';
-  let imagenCargada = null; // { base64, mimeType, name }
+  let imagenCargada = null;
   let urlVistaPreviaActual = '';
   let ultimaRespuestaIA = '';
   let modoRegistro = false;
@@ -244,18 +571,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (roleHint) {
       roleHint.textContent =
         normalizado === 'profesor'
-          ? 'Modo Profesor activo: crea actividades, guías de clase, rúbricas o preguntas sobre tus archivos y descarga el resultado.'
-          : 'Modo Estudiante activo: sube un archivo o foto, pide explicaciones paso a paso o genera preguntas y descarga el resultado.';
+          ? 'Modo Profesor activo: sube listas CSV de calificaciones, revisa cursos y reportes, o crea actividades y guías con IA.'
+          : 'Modo Estudiante activo: consulta tu rendimiento por materia, promedio general, materias aprobadas o pide ayuda paso a paso con IA.';
     }
     if (inputPrompt) {
       inputPrompt.placeholder =
         normalizado === 'profesor'
           ? 'Ejemplo: crea una guía de ejercicios y 10 preguntas de evaluación basadas en este documento...'
-          : 'Ejemplo: explícame este tema paso a paso o dame 20 preguntas sobre el documento...';
+          : 'Ejemplo: explícame este tema paso a paso o dame recomendaciones para mejorar mis notas...';
     }
   }
 
-  function abrirAppPrincipal(nombreUsuario, correo = '', rol = 'estudiante') {
+  async function abrirAppPrincipal(nombreUsuario, correo = '', rol = 'estudiante') {
     correoAutenticado = correo;
     nombreAutenticado = nombreUsuario;
     rolAutenticado = normalizarRolFrontend(rol);
@@ -283,6 +610,31 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     aplicarInterfazPorRol(rolAutenticado);
     renderizarDescargasCompartidas();
+
+    if (correoAutenticado) {
+      await sincronizarPerfilEnSupabase(nombreAutenticado, correoAutenticado, rolAutenticado);
+      if (rolAutenticado === 'estudiante') {
+        const datosEst = await cargarDatosEstudiante(correoAutenticado);
+        if (datosEst) {
+          const promEl = document.querySelector('#est-promedio');
+          const aprobEl = document.querySelector('#est-aprobadas');
+          if (promEl && datosEst.totalMaterias > 0) promEl.textContent = datosEst.promedioGeneral;
+          if (aprobEl && datosEst.totalMaterias > 0) {
+            aprobEl.textContent = `${datosEst.aprobadas}/${datosEst.totalMaterias}`;
+          }
+        }
+      } else {
+        const datosDoc = await cargarDatosDocente();
+        if (datosDoc) {
+          const totEl = document.querySelector('#doc-total');
+          const aprEl = document.querySelector('#doc-aprobados');
+          const rieEl = document.querySelector('#doc-riesgo');
+          if (totEl) totEl.textContent = datosDoc.totalEstudiantes;
+          if (aprEl) aprEl.textContent = datosDoc.aprobados;
+          if (rieEl) rieEl.textContent = datosDoc.enRiesgo;
+        }
+      }
+    }
   }
 
   function cerrarSesion() {
@@ -408,7 +760,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ? `Cuenta institucional validada (${etiquetaRol(rolFinal)}).`
             : `Sesión iniciada (${etiquetaRol(rolFinal)}).`
         );
-        abrirAppPrincipal(etiquetaUsuario, correo, rolFinal);
+        await abrirAppPrincipal(etiquetaUsuario, correo, rolFinal);
       } catch (err) {
         if (!esCorreoInstitucionalUG(correo)) {
           setEstadoAuth('Solo se permiten correos institucionales (@ug.edu.ec).', true);
@@ -416,7 +768,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const etiquetaUsuario = nombre || correo.split('@')[0];
         setEstadoAuth(modoRegistro ? 'Cuenta creada.' : 'Sesión iniciada.');
-        abrirAppPrincipal(etiquetaUsuario, correo, rolElegido);
+        await abrirAppPrincipal(etiquetaUsuario, correo, rolElegido);
       } finally {
         authSubmitBtn.disabled = false;
       }
@@ -605,7 +957,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const lineas = doc.splitTextToSize(contenido, 180);
       doc.text(lineas, 15, 20);
       const nombre = 'respuesta-ia.pdf';
+      const blob = doc.output('blob');
       doc.save(nombre);
+      await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
       registrarDescarga(nombre);
       setEstado('PDF descargado.');
       return;
@@ -618,6 +972,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const blob = await Packer.toBlob(doc);
       const nombre = 'respuesta-ia.docx';
       dispararDescargaBlob(blob, nombre);
+      await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
       registrarDescarga(nombre);
       setEstado('Word (.docx) descargado.');
       return;
@@ -630,6 +985,12 @@ document.addEventListener('DOMContentLoaded', () => {
       window.XLSX.utils.book_append_sheet(libro, hoja, 'Respuesta');
       const nombre = 'respuesta-ia.xlsx';
       window.XLSX.writeFile(libro, nombre);
+      const wbout = window.XLSX.write(libro, { bookType: 'xlsx', type: 'array' });
+      await subirDescargaASupabaseStorage(
+        new Blob([wbout], { type: 'application/octet-stream' }),
+        nombre,
+        correoAutenticado
+      );
       registrarDescarga(nombre);
       setEstado('Excel (.xlsx) descargado.');
       return;
@@ -639,6 +1000,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const nombre = `respuesta-ia.${ext}`;
     const blob = new Blob([contenido], { type: 'text/plain;charset=utf-8' });
     dispararDescargaBlob(blob, nombre);
+    await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
     registrarDescarga(nombre);
     setEstado(`Archivo .${ext} descargado.`);
   }

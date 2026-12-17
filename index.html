@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>IA hecha por Franco</title>
   <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -47,7 +48,7 @@
       <div id="authStatus" class="estado"></div>
     </div>
 
-    <!-- Aplicación principal sencilla -->
+    <!-- Aplicación principal -->
     <div id="mainApp" style="display: none; width: 100%;">
       <div class="app">
         <aside class="sidebar">
@@ -55,15 +56,38 @@
             <div class="sidebar-brand">
               <img src="logo-ug.png" alt="Logo Universidad de Guayaquil" class="ug-logo" />
               <div style="font-weight: 700; font-size: 1rem;">Universidad de Guayaquil</div>
-              <div style="font-size: 0.82rem; opacity: 0.85;">Asistente IA · Ollama</div>
+              <div style="font-size: 0.82rem; opacity: 0.85;">Evaluación Académica · IA</div>
             </div>
 
-            <nav class="sidebar-nav">
-              <a href="#chatSection" class="nav-btn active" style="text-decoration: none; display: block;">
-                Tutoría IA
+            <!-- Menú Estudiante -->
+            <nav id="menuEstudiante" class="sidebar-nav">
+              <a href="#rendimientoSection" class="nav-btn active" style="text-decoration: none; display: block;">
+                Mi Rendimiento
+              </a>
+              <a href="#materiasSection" class="nav-btn" style="text-decoration: none; display: block;">
+                Materias y Notas
+              </a>
+              <a href="#chatSection" class="nav-btn" style="text-decoration: none; display: block;">
+                Tutoría y Recomendaciones IA
               </a>
               <a href="#sharedDownloadsBox" class="nav-btn" style="text-decoration: none; display: block;">
                 Descargas
+              </a>
+            </nav>
+
+            <!-- Menú Docente -->
+            <nav id="menuDocente" class="sidebar-nav" style="display: none;">
+              <a href="#docenteResumenSection" class="nav-btn active" style="text-decoration: none; display: block;">
+                Cursos y Resumen
+              </a>
+              <a href="#calificacionesSection" class="nav-btn" style="text-decoration: none; display: block;">
+                Calificaciones (CSV)
+              </a>
+              <a href="#chatSection" class="nav-btn" style="text-decoration: none; display: block;">
+                Asistente IA
+              </a>
+              <a href="#sharedDownloadsBox" class="nav-btn" style="text-decoration: none; display: block;">
+                Reportes y Descargas
               </a>
             </nav>
           </div>
@@ -82,6 +106,117 @@
             </p>
           </div>
 
+          <!-- VISTA ESTUDIANTE -->
+          <section id="vistaEstudiantePanel">
+            <div id="rendimientoSection" class="card-simple">
+              <h3 style="margin-top: 0;">Resumen Académico</h3>
+              <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+                <div style="padding: 14px 18px; border-radius: 10px; border: 1px solid #cbd5e1; min-width: 160px;">
+                  <div style="font-size: 0.85rem; opacity: 0.8;">Promedio General</div>
+                  <div id="est-promedio" style="font-size: 1.8rem; font-weight: 700;">7.5</div>
+                </div>
+                <div style="padding: 14px 18px; border-radius: 10px; border: 1px solid #cbd5e1; min-width: 160px;">
+                  <div style="font-size: 0.85rem; opacity: 0.8;">Materias Aprobadas</div>
+                  <div id="est-aprobadas" style="font-size: 1.8rem; font-weight: 700;">5/6</div>
+                </div>
+              </div>
+            </div>
+
+            <div id="materiasSection" class="card-simple">
+              <h3 style="margin-top: 0;">Rendimiento por materia</h3>
+              <table style="width: 100%; border-collapse: collapse;">
+                <thead>
+                  <tr>
+                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Materia</th>
+                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Calificación</th>
+                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Estado</th>
+                  </tr>
+                </thead>
+                <tbody id="tabla-materias-estudiante">
+                  <tr>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">Programación</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">9.5</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">Aprobada</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">Redes</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">8.6</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">Aprobada</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">Datos</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">9.0</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">Aprobada</td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">Seguridad</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">10.0</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">Aprobada</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- VISTA DOCENTE -->
+          <section id="vistaDocentePanel" style="display: none;">
+            <div id="docenteResumenSection" class="card-simple">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
+                <h3 style="margin: 0;">Resumen del Curso</h3>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                  <label for="filtroCursoSelect" style="font-size: 0.9rem; font-weight: 600;">Curso:</label>
+                  <select id="filtroCursoSelect" title="Filtrar por curso">
+                    <option value="">Todos los cursos</option>
+                  </select>
+                  <button id="exportarReporteCsvBtn" type="button">Descargar reporte CSV</button>
+                </div>
+              </div>
+
+              <div style="display: flex; gap: 16px; flex-wrap: wrap;">
+                <div style="padding: 14px 18px; border-radius: 10px; border: 1px solid #cbd5e1; min-width: 140px;">
+                  <div style="font-size: 0.85rem; opacity: 0.8;">Total Estudiantes</div>
+                  <div id="doc-total" style="font-size: 1.8rem; font-weight: 700;">0</div>
+                </div>
+                <div style="padding: 14px 18px; border-radius: 10px; border: 1px solid #cbd5e1; min-width: 140px;">
+                  <div style="font-size: 0.85rem; opacity: 0.8;">Aprobados</div>
+                  <div id="doc-aprobados" style="font-size: 1.8rem; font-weight: 700;">0</div>
+                </div>
+                <div style="padding: 14px 18px; border-radius: 10px; border: 1px solid #cbd5e1; min-width: 140px;">
+                  <div style="font-size: 0.85rem; opacity: 0.8;">En riesgo</div>
+                  <div id="doc-riesgo" style="font-size: 1.8rem; font-weight: 700;">0</div>
+                </div>
+              </div>
+            </div>
+
+            <div id="calificacionesSection" class="card-simple">
+              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                <h3 style="margin: 0;">Lista de Estudiantes y Calificaciones</h3>
+                <div>
+                  <input type="file" id="csvCalificacionesInput" accept=".csv" style="display: none;" />
+                  <button id="btnSubirCsvDocente" type="button">Subir lista CSV</button>
+                </div>
+              </div>
+              <div id="estadoCsvDocente" class="estado" style="margin-bottom: 10px;">
+                Formato CSV sugerido: <code>Nombre,Nota,Materia,Correo</code>
+              </div>
+              <table style="width: 100%; border-collapse: collapse;">
+                <thead>
+                  <tr>
+                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Nombre</th>
+                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Promedio</th>
+                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Estado</th>
+                  </tr>
+                </thead>
+                <tbody id="tabla-estudiantes-docente">
+                  <tr>
+                    <td colspan="3" style="padding: 8px;">Sin estudiantes cargados aún.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- MÓDULO DE IA Y ARCHIVOS -->
           <div id="chatSection" class="card-simple">
             <div class="archivo-box">
               <label for="fileInput" style="font-weight: 600;">Subir archivo o foto:</label>
@@ -129,5 +264,199 @@
   </div>
 
   <script src="app.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const STORAGE_KEY = 'ia_franco_ug_sesion';
+      const authRol = document.querySelector('#authRol');
+      const authEmail = document.querySelector('#authEmail');
+      const vistaEst = document.querySelector('#vistaEstudiantePanel');
+      const vistaDoc = document.querySelector('#vistaDocentePanel');
+      const menuEst = document.querySelector('#menuEstudiante');
+      const menuDoc = document.querySelector('#menuDocente');
+      const btnSubirCsv = document.querySelector('#btnSubirCsvDocente');
+      const csvInput = document.querySelector('#csvCalificacionesInput');
+      const estadoCsv = document.querySelector('#estadoCsvDocente');
+      const filtroCurso = document.querySelector('#filtroCursoSelect');
+      const btnExportarCsv = document.querySelector('#exportarReporteCsvBtn');
+
+      let ultimosEstudiantesDocente = [];
+
+      function obtenerRolActivo() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const sesion = JSON.parse(raw);
+            if (sesion && sesion.rol) return sesion.rol;
+          }
+        } catch {
+          // Ignorar errores de almacenamiento
+        }
+        return authRol?.value || 'estudiante';
+      }
+
+      function obtenerCorreoActivo() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const sesion = JSON.parse(raw);
+            if (sesion && sesion.correo) return sesion.correo;
+          }
+        } catch {
+          // Ignorar errores de almacenamiento
+        }
+        return authEmail?.value || '';
+      }
+
+      async function actualizarPanelEstudiante() {
+        const correo = obtenerCorreoActivo();
+        if (!correo || typeof window.cargarDatosEstudiante !== 'function') return;
+        const datos = await window.cargarDatosEstudiante(correo);
+        if (!datos || !Array.isArray(datos.materias) || datos.materias.length === 0) return;
+
+        const promEl = document.querySelector('#est-promedio');
+        const aprobEl = document.querySelector('#est-aprobadas');
+        const tbodyEst = document.querySelector('#tabla-materias-estudiante');
+
+        if (promEl) promEl.textContent = Number(datos.promedioGeneral).toFixed(2);
+        if (aprobEl) aprobEl.textContent = `${datos.aprobadas}/${datos.totalMaterias}`;
+        if (tbodyEst) {
+          tbodyEst.innerHTML = datos.materias
+            .map(
+              (m) => `
+              <tr>
+                <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${m.materia}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${Number(m.nota).toFixed(2)}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${m.aprobada ? 'Aprobada' : 'En riesgo'}</td>
+              </tr>`
+            )
+            .join('');
+        }
+      }
+
+      async function actualizarPanelDocente(cursoId = null) {
+        if (typeof window.cargarDatosDocente !== 'function') return;
+        const datos = await window.cargarDatosDocente(cursoId || null);
+        if (!datos) return;
+
+        ultimosEstudiantesDocente = datos.estudiantes || [];
+
+        if (filtroCurso && Array.isArray(datos.cursos)) {
+          const valorActual = filtroCurso.value;
+          filtroCurso.innerHTML = '<option value="">Todos los cursos</option>';
+          datos.cursos.forEach((c) => {
+            const opt = document.createElement('option');
+            opt.value = c.id;
+            opt.textContent = c.paralelo ? `${c.nombre} (${c.paralelo})` : c.nombre;
+            filtroCurso.appendChild(opt);
+          });
+          filtroCurso.value = valorActual;
+        }
+
+        const totEl = document.querySelector('#doc-total');
+        const aprEl = document.querySelector('#doc-aprobados');
+        const rieEl = document.querySelector('#doc-riesgo');
+        if (totEl) totEl.textContent = datos.totalEstudiantes;
+        if (aprEl) aprEl.textContent = datos.aprobados;
+        if (rieEl) rieEl.textContent = datos.enRiesgo;
+
+        const tbody = document.querySelector('#tabla-estudiantes-docente');
+        if (tbody) {
+          if (ultimosEstudiantesDocente.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="3" style="padding: 8px;">Sin estudiantes en este filtro.</td></tr>';
+          } else {
+            tbody.innerHTML = ultimosEstudiantesDocente
+              .map(
+                (est) => `
+                <tr>
+                  <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${est.nombre}</td>
+                  <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${Number(est.promedio).toFixed(2)}</td>
+                  <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${est.estado}</td>
+                </tr>`
+              )
+              .join('');
+          }
+        }
+      }
+
+      function refrescarVistasRol() {
+        const rolActual = obtenerRolActivo();
+        const esProfe = rolActual === 'profesor' || rolActual === 'docente';
+        if (vistaEst) vistaEst.style.display = esProfe ? 'none' : 'block';
+        if (vistaDoc) vistaDoc.style.display = esProfe ? 'block' : 'none';
+        if (menuEst) menuEst.style.display = esProfe ? 'none' : 'block';
+        if (menuDoc) menuDoc.style.display = esProfe ? 'block' : 'none';
+
+        if (esProfe) {
+          actualizarPanelDocente(filtroCurso?.value || null);
+        } else {
+          actualizarPanelEstudiante();
+        }
+      }
+
+      if (authRol) {
+        authRol.addEventListener('change', refrescarVistasRol);
+      }
+
+      const authSubmit = document.querySelector('#authSubmitBtn');
+      if (authSubmit) {
+        authSubmit.addEventListener('click', () => setTimeout(refrescarVistasRol, 500));
+      }
+
+      if (btnSubirCsv && csvInput) {
+        btnSubirCsv.addEventListener('click', () => csvInput.click());
+        csvInput.addEventListener('change', async (e) => {
+          const archivo = e.target.files?.[0];
+          if (!archivo) return;
+
+          const texto = await archivo.text();
+          const lineas = texto.split(/\r?\n/).filter((l) => l.trim() !== '');
+          const filas = [];
+
+          for (const linea of lineas) {
+            const partes = linea.split(',').map((p) => p.trim());
+            const nombre = partes[0];
+            const nota = parseFloat(partes[1]);
+            const materia = partes[2] || 'Evaluación General';
+            const correo = partes[3] || '';
+            if (!nombre || Number.isNaN(nota)) continue;
+            filas.push({ nombre, nota, materia, correo });
+          }
+
+          if (filas.length === 0) {
+            if (estadoCsv) estadoCsv.textContent = 'No se encontraron filas válidas en el CSV.';
+            return;
+          }
+
+          if (estadoCsv) estadoCsv.textContent = `Subiendo ${filas.length} registros a Supabase...`;
+
+          try {
+            const resultado = await window.subirCSVCalificaciones(filas, filtroCurso?.value || null);
+            if (estadoCsv) {
+              estadoCsv.textContent = `Listo: ${resultado.guardados} calificación(es) guardada(s) en Supabase.`;
+            }
+            await actualizarPanelDocente(filtroCurso?.value || null);
+          } catch (err) {
+            if (estadoCsv) estadoCsv.textContent = `Error: ${err.message}`;
+          } finally {
+            csvInput.value = '';
+          }
+        });
+      }
+
+      if (filtroCurso) {
+        filtroCurso.addEventListener('change', () => actualizarPanelDocente(filtroCurso.value || null));
+      }
+
+      if (btnExportarCsv) {
+        btnExportarCsv.addEventListener('click', () => {
+          if (typeof window.descargarReporteCSV === 'function') {
+            window.descargarReporteCSV(ultimosEstudiantesDocente);
+          }
+        });
+      }
+
+      refrescarVistasRol();
+    });
+  </script>
 </body>
 </html>

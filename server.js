@@ -1,626 +1,1033 @@
-require('dotenv').config();
-const express = require('express');
-const cors = require('cors');
-const path = require('path');
+// ==========================================
+// CONFIGURACIÓN DE SUPABASE
+// Reemplaza estos dos valores con los de tu proyecto en Supabase -> Project Settings -> API
+// ==========================================
+const SUPABASE_URL = 'TU_SUPABASE_URL';
+const SUPABASE_ANON_KEY = 'TU_SUPABASE_ANON_KEY';
+const SUPABASE_BUCKET_DESCARGAS = 'descargas';
 
-const app = express();
-const PORT = process.env.PORT || 3000;
+let supabaseClient = null;
+if (
+  window.supabase &&
+  typeof window.supabase.createClient === 'function' &&
+  SUPABASE_URL &&
+  !SUPABASE_URL.startsWith('TU_') &&
+  SUPABASE_ANON_KEY &&
+  !SUPABASE_ANON_KEY.startsWith('TU_')
+) {
+  supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+}
 
-app.use(cors());
-app.use(express.json({ limit: '20mb' }));
-app.use(express.urlencoded({ extended: true, limit: '20mb' }));
-app.use(express.static(__dirname));
+function dividirTexto(texto, tamanoMaximo = 12000) {
+  if (!texto) return [];
+  const fragmentos = [];
+  for (let i = 0; i < texto.length; i += tamanoMaximo) {
+    fragmentos.push(texto.slice(i, i + tamanoMaximo));
+  }
+  return fragmentos;
+}
 
-function esCorreoUGValido(email) {
-  if (typeof email !== 'string') return false;
-  const limpio = email.trim().toLowerCase();
+function esCorreoInstitucionalUG(correo) {
+  if (typeof correo !== 'string') return false;
+  const limpio = correo.trim().toLowerCase();
   return /^[^\s@]+@ug\.edu\.ec$/.test(limpio);
 }
 
-function normalizarRol(rol) {
+function normalizarRolFrontend(rol) {
   if (typeof rol !== 'string') return 'estudiante';
   const limpio = rol.trim().toLowerCase();
   return limpio === 'profesor' || limpio === 'docente' ? 'profesor' : 'estudiante';
 }
 
-function obtenerPromptSistemaPorRol(rol) {
-  if (normalizarRol(rol) === 'profesor') {
-    return (
-      'Eres un asistente académico para docentes y profesores de la Universidad de Guayaquil. ' +
-      'Responde de forma clara, estructurada y directa, apoyando en guías de clase, rúbricas, ' +
-      'ejercicios y evaluación con rigor académico.'
-    );
-  }
-  return (
-    'Eres un tutor académico para estudiantes de la Universidad de Guayaquil. ' +
-    'Explica los conceptos de forma clara, breve y ordenada, con un ejemplo sencillo ' +
-    'y directo al punto para estudiar rápido.'
-  );
+function rolParaSupabase(rol) {
+  return normalizarRolFrontend(rol) === 'profesor' ? 'docente' : 'estudiante';
 }
 
-function exigirCorreoUG(req, res, next) {
-  const emailHeader = req.headers['x-user-email'];
-  if (!esCorreoUGValido(emailHeader)) {
-    return res.status(403).json({
-      error: 'Acceso denegado: solo se permiten correos institucionales (@ug.edu.ec).',
-    });
-  }
-  req.userEmail = emailHeader.trim().toLowerCase();
-  next();
+function etiquetaRol(rol) {
+  return normalizarRolFrontend(rol) === 'profesor' ? 'Profesor' : 'Estudiante';
 }
 
-function limpiarBase64(rawBase64) {
-  const limpio = rawBase64.trim();
-  const match = limpio.match(/^data:([^;]+);base64,(.+)$/);
-  if (match) {
-    return { mimeType: match[1], data: match[2] };
-  }
-  return { mimeType: 'image/jpeg', data: limpio };
-}
+function archivoABase64(file, maxAncho = 1024, calidad = 0.8) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > maxAncho) {
+          height = Math.round((height * maxAncho) / width);
+          width = maxAncho;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
 
-async function leerRespuestaSegura(response) {
-  const texto = await response.text();
-  if (!texto) return { texto: '', json: null };
-  try {
-    return { texto, json: JSON.parse(texto) };
-  } catch {
-    return { texto, json: null };
-  }
-}
-
-function describirErrorRed(error, destino) {
-  const causa = error?.cause?.code || error?.code || '';
-  if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-    return `Tiempo de espera agotado al conectar con ${destino}.`;
-  }
-  if (causa === 'ECONNREFUSED') {
-    return `No se pudo conectar con ${destino} (conexión rechazada; verifica que el servicio esté encendido).`;
-  }
-  if (causa === 'ENOTFOUND' || causa === 'EAI_AGAIN') {
-    return `No se pudo resolver la dirección de ${destino} (revisa la URL o la conexión a internet).`;
-  }
-  return error?.message || `Error de conexión con ${destino}.`;
-}
-
-function resolverProveedorIA() {
-  return 'ollama';
-}
-
-function obtenerConfigSupabase() {
-  const supabaseUrl = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const anonKey = (
-    process.env.SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_KEY ||
-    ''
-  ).trim();
-  const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  const dbKey = serviceRoleKey || anonKey;
-
-  if (!supabaseUrl || !dbKey) {
-    throw new Error(
-      'Falta configurar SUPABASE_URL y las claves de Supabase en el archivo .env o variables de entorno.'
-    );
-  }
-
-  return { supabaseUrl, anonKey, serviceRoleKey, dbKey };
-}
-
-async function supabaseRest(tabla, { method = 'GET', query = '', body = null } = {}) {
-  const { supabaseUrl, dbKey } = obtenerConfigSupabase();
-  const url = `${supabaseUrl}/rest/v1/${tabla}${query}`;
-
-  const headers = {
-    apikey: dbKey,
-    Authorization: `Bearer ${dbKey}`,
-    'Content-Type': 'application/json',
-  };
-
-  if (method === 'POST' || method === 'PATCH') {
-    headers.Prefer = 'resolution=merge-duplicates,return=representation';
-  }
-
-  let response;
-  try {
-    response = await fetch(url, {
-      method,
-      headers,
-      signal: AbortSignal.timeout(20000),
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch (err) {
-    throw new Error(describirErrorRed(err, `Supabase (${tabla})`));
-  }
-
-  const { json: data } = await leerRespuestaSegura(response);
-
-  if (!response.ok) {
-    const detalle =
-      (typeof data === 'object' && data !== null && (data.message || data.details || data.hint)) ||
-      `Error HTTP ${response.status} en tabla ${tabla}`;
-    const err = new Error(detalle);
-    err.statusCode = response.status;
-    throw err;
-  }
-
-  return data;
-}
-
-async function guardarUsuarioEnTabla({ id, email, nombre, rol }) {
-  const emailLimpio = email.trim().toLowerCase();
-  const nombreLimpio = (nombre || '').trim() || emailLimpio.split('@')[0];
-  const rolLimpio = normalizarRol(rol);
-
-  const existentes = await supabaseRest('usuarios', {
-    method: 'GET',
-    query: `?email=eq.${encodeURIComponent(emailLimpio)}&select=id,email,nombre,rol,ultimo_acceso`,
-  });
-
-  const ahora = new Date().toISOString();
-
-  if (Array.isArray(existentes) && existentes.length > 0) {
-    const actual = existentes[0];
-    const actualizados = await supabaseRest('usuarios', {
-      method: 'PATCH',
-      query: `?id=eq.${encodeURIComponent(actual.id)}`,
-      body: {
-        nombre: nombreLimpio || actual.nombre,
-        rol: rol ? rolLimpio : normalizarRol(actual.rol),
-        ultimo_acceso: ahora,
-      },
-    });
-    return Array.isArray(actualizados) && actualizados[0] ? actualizados[0] : actual;
-  }
-
-  const payload = {
-    email: emailLimpio,
-    nombre: nombreLimpio,
-    rol: rolLimpio,
-    ultimo_acceso: ahora,
-  };
-  if (id) {
-    payload.id = id;
-  }
-
-  const insertados = await supabaseRest('usuarios', {
-    method: 'POST',
-    body: payload,
-  });
-
-  return Array.isArray(insertados) && insertados[0] ? insertados[0] : payload;
-}
-
-async function asegurarConversacion({ usuarioId, conversacionId, primerMensaje }) {
-  if (conversacionId) {
-    return conversacionId;
-  }
-
-  const titulo = (primerMensaje || 'Nueva conversación')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 60);
-
-  const creadas = await supabaseRest('conversaciones', {
-    method: 'POST',
-    body: {
-      usuario_id: usuarioId || null,
-      titulo: titulo || 'Nueva conversación',
-    },
-  });
-
-  return Array.isArray(creadas) && creadas[0] ? creadas[0].id : null;
-}
-
-async function guardarMensaje({ conversacionId, rol, contenido }) {
-  if (!conversacionId) return null;
-
-  const insertados = await supabaseRest('mensajes', {
-    method: 'POST',
-    body: {
-      conversacion_id: conversacionId,
-      rol,
-      contenido,
-    },
-  });
-
-  return Array.isArray(insertados) && insertados[0] ? insertados[0] : null;
-}
-
-async function obtenerHistorialConversacion(conversacionId, limite = 6) {
-  if (!conversacionId) return [];
-  try {
-    const filas = await supabaseRest('mensajes', {
-      method: 'GET',
-      query: `?conversacion_id=eq.${encodeURIComponent(conversacionId)}&select=rol,contenido&order=creado_en.desc&limit=${limite}`,
-    });
-    if (!Array.isArray(filas)) return [];
-    return filas
-      .reverse()
-      .filter(
-        (m) =>
-          m &&
-          (m.rol === 'user' || m.rol === 'assistant') &&
-          typeof m.contenido === 'string' &&
-          m.contenido.trim()
-      )
-      .map((m) => ({ role: m.rol, content: m.contenido.slice(0, 800) }));
-  } catch {
-    return [];
-  }
-}
-
-async function autenticarEnSupabase({ email, password, nombre, rol, mode }) {
-  const { supabaseUrl, anonKey, serviceRoleKey } = obtenerConfigSupabase();
-  const esRegistro = mode === 'register';
-  const claveAuth = anonKey || serviceRoleKey;
-  const rolNormalizado = normalizarRol(rol);
-
-  const endpoint = esRegistro
-    ? `${supabaseUrl}/auth/v1/signup`
-    : `${supabaseUrl}/auth/v1/token?grant_type=password`;
-
-  const metadata = {
-    ...(nombre ? { nombre } : {}),
-    rol: rolNormalizado,
-  };
-
-  const payload = esRegistro
-    ? {
-        email,
-        password,
-        data: metadata,
-      }
-    : {
-        email,
-        password,
+        const dataUrl = canvas.toDataURL('image/jpeg', calidad);
+        resolve(dataUrl.split(',')[1]);
       };
+      img.onerror = reject;
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+// ==========================================
+// FUNCIONES DE SUPABASE (PERFILES, NOTAS, CSV Y STORAGE)
+// ==========================================
+async function sincronizarPerfilEnSupabase(nombre, correo, rolFrontend) {
+  if (!supabaseClient || !correo) return null;
+  const rolBD = rolParaSupabase(rolFrontend);
+  const nombreLimpio = (nombre || correo.split('@')[0]).trim();
 
   try {
-    let response;
-    try {
-      response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: claveAuth,
-          Authorization: `Bearer ${claveAuth}`,
-        },
-        signal: AbortSignal.timeout(30000),
-        body: JSON.stringify(payload),
-      });
-    } catch (netErr) {
-      throw new Error(describirErrorRed(netErr, 'Supabase Auth'));
+    const { data: existente, error: errSelect } = await supabaseClient
+      .from('perfiles')
+      .select('id, nombre, correo, rol, curso_id')
+      .eq('correo', correo.trim().toLowerCase())
+      .maybeSingle();
+
+    if (errSelect) {
+      console.warn('No se pudo consultar perfil en Supabase:', errSelect.message);
+      return null;
     }
 
-    const { json: data } = await leerRespuestaSegura(response);
+    if (existente) {
+      const { data: actualizado } = await supabaseClient
+        .from('perfiles')
+        .update({ nombre: nombreLimpio || existente.nombre, rol: rolBD })
+        .eq('id', existente.id)
+        .select()
+        .single();
+      return actualizado || existente;
+    }
+
+    const { data: creado, error: errInsert } = await supabaseClient
+      .from('perfiles')
+      .insert([{ nombre: nombreLimpio, correo: correo.trim().toLowerCase(), rol: rolBD }])
+      .select()
+      .single();
+
+    if (errInsert) {
+      console.warn('No se pudo crear perfil en Supabase:', errInsert.message);
+      return null;
+    }
+    return creado;
+  } catch (err) {
+    console.warn('Error en sincronizarPerfilEnSupabase:', err);
+    return null;
+  }
+}
+
+async function obtenerOCrearMateria(nombreMateria, cursoId = null) {
+  if (!supabaseClient) return null;
+  const nombreLimpio = (nombreMateria || 'General').trim();
+
+  const { data: existente } = await supabaseClient
+    .from('materias')
+    .select('id, nombre, curso_id')
+    .ilike('nombre', nombreLimpio)
+    .maybeSingle();
+
+  if (existente) return existente.id;
+
+  const { data: creada, error } = await supabaseClient
+    .from('materias')
+    .insert([{ nombre: nombreLimpio, curso_id: cursoId }])
+    .select('id')
+    .single();
+
+  if (error) {
+    console.warn('Error creando materia en Supabase:', error.message);
+    return null;
+  }
+  return creada?.id || null;
+}
+
+// Espera filas con { nombre, nota, materia (opcional), correo (opcional) } y cursoId opcional
+async function subirCSVCalificaciones(filas, cursoId = null) {
+  if (!Array.isArray(filas) || filas.length === 0) {
+    throw new Error('El archivo CSV no contiene filas válidas.');
+  }
+  if (!supabaseClient) {
+    throw new Error('Supabase no está configurado. Revisa SUPABASE_URL y SUPABASE_ANON_KEY.');
+  }
+
+  let guardados = 0;
+  const errores = [];
+
+  for (const fila of filas) {
+    const nombre = (fila.nombre || '').trim();
+    const nota = Number(fila.nota);
+    const nombreMateria = (fila.materia || 'Evaluación General').trim();
+
+    if (!nombre || Number.isNaN(nota) || nota < 0 || nota > 10) {
+      errores.push(`Fila omitida (${nombre || 'sin nombre'}): nota inválida.`);
+      continue;
+    }
+
+    const correo = (
+      fila.correo || `${nombre.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@ug.edu.ec`
+    ).toLowerCase();
+
+    let { data: perfil } = await supabaseClient
+      .from('perfiles')
+      .select('id')
+      .eq('correo', correo)
+      .maybeSingle();
+
+    if (!perfil) {
+      const { data: nuevoPerfil, error: errPerfil } = await supabaseClient
+        .from('perfiles')
+        .insert([
+          {
+            nombre,
+            correo,
+            rol: 'estudiante',
+            curso_id: cursoId || null,
+          },
+        ])
+        .select('id')
+        .single();
+
+      if (errPerfil) {
+        errores.push(`Error perfil ${nombre}: ${errPerfil.message}`);
+        continue;
+      }
+      perfil = nuevoPerfil;
+    } else if (cursoId) {
+      await supabaseClient.from('perfiles').update({ curso_id: cursoId }).eq('id', perfil.id);
+    }
+
+    const materiaId = await obtenerOCrearMateria(nombreMateria, cursoId);
+    const { error: errCal } = await supabaseClient.from('calificaciones').insert([
+      {
+        estudiante_id: perfil.id,
+        materia_id: materiaId,
+        nota,
+      },
+    ]);
+
+    if (errCal) {
+      errores.push(`Error nota ${nombre}: ${errCal.message}`);
+    } else {
+      guardados++;
+    }
+  }
+
+  return { guardados, errores };
+}
+
+async function cargarDatosEstudiante(correoEstudiante) {
+  if (!supabaseClient || !correoEstudiante) return null;
+
+  const { data: perfil } = await supabaseClient
+    .from('perfiles')
+    .select('id, nombre, correo, curso_id')
+    .eq('correo', correoEstudiante.trim().toLowerCase())
+    .maybeSingle();
+
+  if (!perfil) {
+    return { perfil: null, materias: [], promedioGeneral: 0, aprobadas: 0, totalMaterias: 0 };
+  }
+
+  const { data: notas } = await supabaseClient
+    .from('calificaciones')
+    .select('id, nota, materia_id, materias(nombre)')
+    .eq('estudiante_id', perfil.id);
+
+  const lista = (notas || []).map((n) => ({
+    materia: n.materias?.nombre || 'Materia',
+    nota: Number(n.nota),
+    aprobada: Number(n.nota) >= 7,
+  }));
+
+  const totalMaterias = lista.length;
+  const aprobadas = lista.filter((m) => m.aprobada).length;
+  const promedioGeneral =
+    totalMaterias > 0
+      ? Number((lista.reduce((acc, item) => acc + item.nota, 0) / totalMaterias).toFixed(2))
+      : 0;
+
+  return {
+    perfil,
+    materias: lista,
+    promedioGeneral,
+    aprobadas,
+    totalMaterias,
+  };
+}
+
+async function cargarDatosDocente(cursoId = null) {
+  if (!supabaseClient) return null;
+
+  const { data: cursos } = await supabaseClient
+    .from('cursos')
+    .select('id, nombre, paralelo')
+    .order('nombre');
+
+  let consultaEstudiantes = supabaseClient
+    .from('perfiles')
+    .select('id, nombre, correo, curso_id')
+    .eq('rol', 'estudiante');
+
+  if (cursoId) {
+    consultaEstudiantes = consultaEstudiantes.eq('curso_id', cursoId);
+  }
+
+  const { data: estudiantes } = await consultaEstudiantes;
+  const { data: calificaciones } = await supabaseClient
+    .from('calificaciones')
+    .select('estudiante_id, nota');
+
+  const notasPorEstudiante = new Map();
+  for (const c of calificaciones || []) {
+    if (!notasPorEstudiante.has(c.estudiante_id)) {
+      notasPorEstudiante.set(c.estudiante_id, []);
+    }
+    notasPorEstudiante.get(c.estudiante_id).push(Number(c.nota));
+  }
+
+  const resumenEstudiantes = (estudiantes || []).map((est) => {
+    const notasEst = notasPorEstudiante.get(est.id) || [];
+    const promedio =
+      notasEst.length > 0
+        ? Number((notasEst.reduce((a, b) => a + b, 0) / notasEst.length).toFixed(2))
+        : 0;
+    return {
+      id: est.id,
+      nombre: est.nombre,
+      correo: est.correo,
+      curso_id: est.curso_id,
+      promedio,
+      estado: promedio >= 7 ? 'Aprobado' : 'En riesgo',
+    };
+  });
+
+  const totalEstudiantes = resumenEstudiantes.length;
+  const aprobados = resumenEstudiantes.filter((e) => e.promedio >= 7).length;
+  const enRiesgo = totalEstudiantes - aprobados;
+
+  return {
+    cursos: cursos || [],
+    estudiantes: resumenEstudiantes,
+    totalEstudiantes,
+    aprobados,
+    enRiesgo,
+  };
+}
+
+async function subirDescargaASupabaseStorage(blob, nombreArchivo, correoUsuario = '') {
+  if (!supabaseClient || !blob) return false;
+  try {
+    const carpeta = correoUsuario ? correoUsuario.replace(/[^a-z0-9@._-]/gi, '_') : 'general';
+    const ruta = `${carpeta}/${Date.now()}_${nombreArchivo}`;
+    const { error } = await supabaseClient.storage
+      .from(SUPABASE_BUCKET_DESCARGAS)
+      .upload(ruta, blob, { upsert: false });
+
+    if (error) {
+      console.warn('No se subió el archivo a Supabase Storage:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn('Error subiendo descarga a Supabase Storage:', err);
+    return false;
+  }
+}
+
+function descargarReporteCSV(filasEstudiantes, nombreArchivo = 'reporte-calificaciones-ug.csv') {
+  if (!Array.isArray(filasEstudiantes) || filasEstudiantes.length === 0) return;
+  const encabezados = ['Nombre', 'Correo', 'Promedio', 'Estado'];
+  const lineas = [
+    encabezados.join(','),
+    ...filasEstudiantes.map((f) =>
+      [
+        `"${String(f.nombre || '').replace(/"/g, '""')}"`,
+        `"${String(f.correo || '').replace(/"/g, '""')}"`,
+        f.promedio ?? 0,
+        `"${String(f.estado || '').replace(/"/g, '""')}"`,
+      ].join(',')
+    ),
+  ];
+  const blob = new Blob([lineas.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nombreArchivo;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  subirDescargaASupabaseStorage(blob, nombreArchivo);
+}
+
+// Exponer funciones útiles para la interfaz
+window.subirCSVCalificaciones = subirCSVCalificaciones;
+window.cargarDatosEstudiante = cargarDatosEstudiante;
+window.cargarDatosDocente = cargarDatosDocente;
+window.descargarReporteCSV = descargarReporteCSV;
+
+// ==========================================
+// ENVÍO A OLLAMA (/api/chat) Y EXTRACCIÓN DE ARCHIVOS
+// ==========================================
+async function enviarFragmentos(
+  textoArchivo,
+  promptUsuario,
+  endpointUrl = '/api/chat',
+  onProgreso = null,
+  imagenAdjunta = null,
+  correoUsuario = '',
+  rolUsuario = 'estudiante',
+  nombreUsuario = ''
+) {
+  const fragmentos = dividirTexto(textoArchivo, 12000);
+  const resultados = [];
+  const rolNormalizado = normalizarRolFrontend(rolUsuario);
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (correoUsuario) {
+    headers['x-user-email'] = correoUsuario;
+  }
+
+  if (fragmentos.length === 0) {
+    if (typeof onProgreso === 'function') onProgreso(1, 1);
+
+    const payload = {
+      prompt: promptUsuario,
+      rol: rolNormalizado,
+      nombre: nombreUsuario,
+    };
+    if (imagenAdjunta) {
+      payload.image = imagenAdjunta;
+    }
+
+    const response = await fetch(endpointUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
 
     if (!response.ok) {
-      const mensajeError =
-        data?.error_description ||
-        data?.msg ||
-        data?.message ||
-        (esRegistro
-          ? 'No se pudo registrar la cuenta en Supabase.'
-          : 'Correo o contraseña incorrectos en Supabase.');
-
-      const error = new Error(mensajeError);
-      error.statusCode = response.status;
-      error.esErrorDeAuth = true;
-      throw error;
+      const errorTexto = await response.text();
+      throw new Error(`Error HTTP ${response.status}: ${errorTexto}`);
     }
 
-    const usuarioSupabase = data?.user || data;
-    const requiereConfirmacionCorreo = esRegistro && !data?.session;
-    const nombreFinal =
-      usuarioSupabase?.user_metadata?.nombre ||
-      nombre ||
-      email.split('@')[0];
-    const rolFinal = normalizarRol(usuarioSupabase?.user_metadata?.rol || rolNormalizado);
+    const data = await response.json();
+    return (data.reply ?? data.respuesta ?? '').trim();
+  }
 
-    let perfilTabla = null;
-    try {
-      perfilTabla = await guardarUsuarioEnTabla({
-        id: usuarioSupabase?.id || null,
-        email: usuarioSupabase?.email || email,
-        nombre: nombreFinal,
-        rol: rolFinal,
-      });
-    } catch (dbErr) {
-      console.error('Advertencia al guardar en public.usuarios:', dbErr.message);
-    }
+  for (let i = 0; i < fragmentos.length; i++) {
+    if (typeof onProgreso === 'function') onProgreso(i + 1, fragmentos.length);
 
-    return {
-      user: {
-        id: perfilTabla?.id || usuarioSupabase?.id || null,
-        email: usuarioSupabase?.email || email,
-        nombre: perfilTabla?.nombre || nombreFinal,
-        rol: perfilTabla?.rol || rolFinal,
-      },
-      session: data?.session || null,
-      requiereConfirmacionCorreo,
-      respaldoLocal: false,
+    const promptFinal =
+      `${promptUsuario}\n\n[Parte ${i + 1} de ${fragmentos.length}]\n${fragmentos[i]}`;
+
+    const payload = {
+      prompt: promptFinal,
+      rol: rolNormalizado,
+      nombre: nombreUsuario,
     };
-  } catch (error) {
-    const puedeRespaldarEnTabla =
-      error?.esErrorDeAuth &&
-      (error.statusCode === 401 || error.statusCode === 400 || esRegistro);
+    if (imagenAdjunta && i === 0) {
+      payload.image = imagenAdjunta;
+    }
 
-    if (puedeRespaldarEnTabla) {
+    const response = await fetch(endpointUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+
+    if (!response.ok) {
+      const errorTexto = await response.text();
+      throw new Error(
+        `Error HTTP ${response.status} en parte ${i + 1}/${fragmentos.length}: ${errorTexto}`
+      );
+    }
+
+    const data = await response.json();
+    const textoParte = (data.reply ?? data.respuesta ?? '').trim();
+    if (textoParte) {
+      resultados.push(`### Parte ${i + 1} de ${fragmentos.length}\n\n${textoParte}`);
+    }
+  }
+
+  return resultados.join('\n\n---\n\n');
+}
+
+async function extraerTextoDeArchivo(file) {
+  const nombre = file.name.toLowerCase();
+
+  if (nombre.endsWith('.pdf') && window.pdfjsLib) {
+    if (window.pdfjsLib.GlobalWorkerOptions) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    let textoCompleto = '';
+
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const content = await page.getTextContent();
+      const pageText = content.items.map((item) => item.str).join(' ');
+      textoCompleto += `\n--- Página ${pageNum} ---\n${pageText}`;
+    }
+    return textoCompleto.trim();
+  }
+
+  if (nombre.endsWith('.docx') && window.mammoth) {
+    const arrayBuffer = await file.arrayBuffer();
+    const result = await window.mammoth.extractRawText({ arrayBuffer });
+    return (result.value || '').trim();
+  }
+
+  return (await file.text()).trim();
+}
+
+// ==========================================
+// INICIALIZACIÓN DE INTERFAZ Y EVENTOS
+// ==========================================
+document.addEventListener('DOMContentLoaded', () => {
+  const STORAGE_KEY = 'ia_franco_ug_sesion';
+
+  // Auth y vistas
+  const loginBox = document.querySelector('#loginBox');
+  const mainApp = document.querySelector('#mainApp');
+  const tabLogin = document.querySelector('#tabLogin');
+  const tabRegister = document.querySelector('#tabRegister');
+  const authRol = document.querySelector('#authRol');
+  const registerFields = document.querySelector('#registerFields');
+  const authNombre = document.querySelector('#authNombre');
+  const authEmail = document.querySelector('#authEmail');
+  const authPassword = document.querySelector('#authPassword');
+  const authSubmitBtn = document.querySelector('#authSubmitBtn');
+  const authStatus = document.querySelector('#authStatus');
+  const logoutBtn = document.querySelector('#logoutBtn');
+  const userBadge = document.querySelector('#userBadge');
+  const roleHint = document.querySelector('#roleHint');
+
+  // App principal
+  const fileInput = document.querySelector('#fileInput');
+  const fileInfo = document.querySelector('#fileInfo');
+  const imagePreviewBox = document.querySelector('#imagePreviewBox');
+  const imagePreview = document.querySelector('#imagePreview');
+  const inputPrompt = document.querySelector('#prompt');
+  const sendBtn = document.querySelector('#sendBtn');
+  const questionsBtn = document.querySelector('#questionsBtn');
+  const formatSelect = document.querySelector('#formatSelect');
+  const downloadBtn = document.querySelector('#downloadBtn');
+  const statusEl = document.querySelector('#status');
+  const responseEl = document.querySelector('#response');
+
+  // Descargas compartidas
+  const refreshDownloadsBtn = document.querySelector('#refreshDownloadsBtn');
+  const sharedDownloadsList = document.querySelector('#sharedDownloadsList');
+
+  let textoArchivoCargado = '';
+  let imagenCargada = null;
+  let urlVistaPreviaActual = '';
+  let ultimaRespuestaIA = '';
+  let modoRegistro = false;
+  let correoAutenticado = '';
+  let nombreAutenticado = '';
+  let rolAutenticado = 'estudiante';
+  const historialDescargas = [];
+
+  function setEstadoAuth(mensaje, esError = false) {
+    if (!authStatus) return;
+    authStatus.textContent = mensaje;
+    authStatus.style.color = esError ? '#f87171' : '';
+  }
+
+  function limpiarAdjuntos() {
+    textoArchivoCargado = '';
+    window.textoPdfExtraido = '';
+    imagenCargada = null;
+    if (urlVistaPreviaActual) {
+      URL.revokeObjectURL(urlVistaPreviaActual);
+      urlVistaPreviaActual = '';
+    }
+    if (imagePreviewBox) imagePreviewBox.style.display = 'none';
+    if (imagePreview) imagePreview.removeAttribute('src');
+  }
+
+  function mostrarVistaPreviaImagen(file) {
+    if (!imagePreviewBox || !imagePreview) return;
+    if (urlVistaPreviaActual) {
+      URL.revokeObjectURL(urlVistaPreviaActual);
+    }
+    urlVistaPreviaActual = URL.createObjectURL(file);
+    imagePreview.src = urlVistaPreviaActual;
+    imagePreviewBox.style.display = 'block';
+  }
+
+  function aplicarInterfazPorRol(rol) {
+    const normalizado = normalizarRolFrontend(rol);
+    if (roleHint) {
+      roleHint.textContent =
+        normalizado === 'profesor'
+          ? 'Modo Profesor activo: sube listas CSV de calificaciones, revisa cursos y reportes, o crea actividades y guías con IA.'
+          : 'Modo Estudiante activo: consulta tu rendimiento por materia, promedio general, materias aprobadas o pide ayuda paso a paso con IA.';
+    }
+    if (inputPrompt) {
+      inputPrompt.placeholder =
+        normalizado === 'profesor'
+          ? 'Ejemplo: crea una guía de ejercicios y 10 preguntas de evaluación basadas en este documento...'
+          : 'Ejemplo: explícame este tema paso a paso o dame recomendaciones para mejorar mis notas...';
+    }
+  }
+
+  async function abrirAppPrincipal(nombreUsuario, correo = '', rol = 'estudiante') {
+    correoAutenticado = correo;
+    nombreAutenticado = nombreUsuario;
+    rolAutenticado = normalizarRolFrontend(rol);
+
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          nombre: nombreAutenticado,
+          correo: correoAutenticado,
+          rol: rolAutenticado,
+        })
+      );
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+
+    if (loginBox) loginBox.style.display = 'none';
+    if (mainApp) mainApp.style.display = 'block';
+    if (userBadge) {
+      const textoRol = etiquetaRol(rolAutenticado);
+      userBadge.textContent = correoAutenticado
+        ? `Usuario: ${nombreAutenticado} (${correoAutenticado}) · Rol: ${textoRol}`
+        : `Usuario: ${nombreAutenticado} · Rol: ${textoRol}`;
+    }
+    aplicarInterfazPorRol(rolAutenticado);
+    renderizarDescargasCompartidas();
+
+    if (correoAutenticado) {
+      await sincronizarPerfilEnSupabase(nombreAutenticado, correoAutenticado, rolAutenticado);
+      if (rolAutenticado === 'estudiante') {
+        const datosEst = await cargarDatosEstudiante(correoAutenticado);
+        if (datosEst) {
+          const promEl = document.querySelector('#est-promedio');
+          const aprobEl = document.querySelector('#est-aprobadas');
+          if (promEl && datosEst.totalMaterias > 0) promEl.textContent = datosEst.promedioGeneral;
+          if (aprobEl && datosEst.totalMaterias > 0) {
+            aprobEl.textContent = `${datosEst.aprobadas}/${datosEst.totalMaterias}`;
+          }
+        }
+      } else {
+        const datosDoc = await cargarDatosDocente();
+        if (datosDoc) {
+          const totEl = document.querySelector('#doc-total');
+          const aprEl = document.querySelector('#doc-aprobados');
+          const rieEl = document.querySelector('#doc-riesgo');
+          if (totEl) totEl.textContent = datosDoc.totalEstudiantes;
+          if (aprEl) aprEl.textContent = datosDoc.aprobados;
+          if (rieEl) rieEl.textContent = datosDoc.enRiesgo;
+        }
+      }
+    }
+  }
+
+  function cerrarSesion() {
+    correoAutenticado = '';
+    nombreAutenticado = '';
+    rolAutenticado = 'estudiante';
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+    if (mainApp) mainApp.style.display = 'none';
+    if (loginBox) loginBox.style.display = 'block';
+    if (authPassword) authPassword.value = '';
+    setEstadoAuth('Sesión cerrada.');
+  }
+
+  function renderizarDescargasCompartidas() {
+    if (!sharedDownloadsList) return;
+    if (historialDescargas.length === 0) {
+      sharedDownloadsList.textContent = 'Aún no hay archivos descargados en esta sesión.';
+      return;
+    }
+
+    sharedDownloadsList.innerHTML = historialDescargas
+      .map(
+        (item) =>
+          `<div>• <strong>${item.nombre}</strong> (${item.hora}) — ${etiquetaRol(item.rol)}</div>`
+      )
+      .join('');
+  }
+
+  // Restaurar sesión previa si existe y es válida
+  let sesionGuardada = null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) sesionGuardada = JSON.parse(raw);
+  } catch {
+    sesionGuardada = null;
+  }
+
+  if (sesionGuardada && esCorreoInstitucionalUG(sesionGuardada.correo)) {
+    abrirAppPrincipal(
+      sesionGuardada.nombre || sesionGuardada.correo.split('@')[0],
+      sesionGuardada.correo,
+      sesionGuardada.rol || 'estudiante'
+    );
+  } else {
+    if (loginBox) loginBox.style.display = 'block';
+    if (mainApp) mainApp.style.display = 'none';
+  }
+
+  if (tabLogin && tabRegister) {
+    tabLogin.addEventListener('click', () => {
+      modoRegistro = false;
+      tabLogin.classList.add('active-tab');
+      tabRegister.classList.remove('active-tab');
+      if (registerFields) registerFields.style.display = 'none';
+      if (authSubmitBtn) authSubmitBtn.textContent = 'Entrar';
+      setEstadoAuth('');
+    });
+
+    tabRegister.addEventListener('click', () => {
+      modoRegistro = true;
+      tabRegister.classList.add('active-tab');
+      tabLogin.classList.remove('active-tab');
+      if (registerFields) registerFields.style.display = 'block';
+      if (authSubmitBtn) authSubmitBtn.textContent = 'Crear cuenta';
+      setEstadoAuth('');
+    });
+  }
+
+  if (authSubmitBtn) {
+    authSubmitBtn.addEventListener('click', async () => {
+      const correo = (authEmail?.value || '').trim().toLowerCase();
+      const clave = (authPassword?.value || '').trim();
+      const nombre = (authNombre?.value || '').trim();
+      const rolElegido = normalizarRolFrontend(authRol?.value || 'estudiante');
+
+      if (!correo || !esCorreoInstitucionalUG(correo)) {
+        setEstadoAuth(
+          'Acceso denegado: solo se permiten correos institucionales de la UG (@ug.edu.ec).',
+          true
+        );
+        return;
+      }
+
+      if (clave.length < 6) {
+        setEstadoAuth('La contraseña debe tener al menos 6 caracteres.', true);
+        return;
+      }
+
+      authSubmitBtn.disabled = true;
+      setEstadoAuth(`Verificando correo institucional como ${etiquetaRol(rolElegido)}...`);
+
       try {
-        const perfilTabla = await guardarUsuarioEnTabla({
-          email,
-          nombre: nombre || email.split('@')[0],
-          rol: rolNormalizado,
+        const res = await fetch('/api/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: correo,
+            password: clave,
+            nombre,
+            rol: rolElegido,
+            mode: modoRegistro ? 'register' : 'login',
+          }),
         });
-        return {
-          user: {
-            id: perfilTabla?.id || null,
-            email: perfilTabla?.email || email,
-            nombre: perfilTabla?.nombre || nombre || email.split('@')[0],
-            rol: perfilTabla?.rol || rolNormalizado,
-          },
-          session: null,
-          requiereConfirmacionCorreo: false,
-          respaldoLocal: true,
-          aviso: error.message,
+
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          setEstadoAuth(
+            data.error || 'Solo se permiten correos institucionales (@ug.edu.ec).',
+            true
+          );
+          return;
+        }
+
+        const etiquetaUsuario = data.user?.nombre || nombre || correo.split('@')[0];
+        const rolFinal = normalizarRolFrontend(data.user?.rol || rolElegido);
+        setEstadoAuth(
+          modoRegistro
+            ? `Cuenta institucional validada (${etiquetaRol(rolFinal)}).`
+            : `Sesión iniciada (${etiquetaRol(rolFinal)}).`
+        );
+        await abrirAppPrincipal(etiquetaUsuario, correo, rolFinal);
+      } catch (err) {
+        if (!esCorreoInstitucionalUG(correo)) {
+          setEstadoAuth('Solo se permiten correos institucionales (@ug.edu.ec).', true);
+          return;
+        }
+        const etiquetaUsuario = nombre || correo.split('@')[0];
+        setEstadoAuth(modoRegistro ? 'Cuenta creada.' : 'Sesión iniciada.');
+        await abrirAppPrincipal(etiquetaUsuario, correo, rolElegido);
+      } finally {
+        authSubmitBtn.disabled = false;
+      }
+    });
+  }
+
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', cerrarSesion);
+  }
+
+  if (refreshDownloadsBtn) {
+    refreshDownloadsBtn.addEventListener('click', renderizarDescargasCompartidas);
+  }
+
+  function setEstado(mensaje, esError = false) {
+    if (!statusEl) return;
+    statusEl.textContent = `Estado: ${mensaje}`;
+    statusEl.style.color = esError ? '#f87171' : '';
+  }
+
+  function setRespuesta(texto) {
+    ultimaRespuestaIA = texto || '';
+    if (!responseEl) return;
+    responseEl.textContent = ultimaRespuestaIA || 'Sin respuesta de la IA.';
+  }
+
+  function setCargando(bloqueado) {
+    if (sendBtn) sendBtn.disabled = bloqueado;
+    if (questionsBtn) questionsBtn.disabled = bloqueado;
+  }
+
+  async function procesarArchivo(file) {
+    limpiarAdjuntos();
+
+    if (!file) {
+      if (fileInfo) fileInfo.textContent = 'Ningún archivo cargado';
+      return;
+    }
+
+    try {
+      if (file.type && file.type.startsWith('image/')) {
+        setEstado(`Cargando imagen ${file.name}...`);
+        const base64 = await archivoABase64(file);
+        imagenCargada = {
+          base64,
+          mimeType: 'image/jpeg',
+          name: file.name,
         };
-      } catch (dbFallbackErr) {
-        console.error('[Supabase Auth Fallback Error]', dbFallbackErr.message);
+        mostrarVistaPreviaImagen(file);
+
+        if (fileInfo) {
+          const kb = Math.max(1, Math.round(file.size / 1024));
+          fileInfo.textContent = `${file.name} (${kb} KB · Imagen lista)`;
+        }
+        setEstado('Listo');
+        return;
+      }
+
+      setEstado(`Leyendo ${file.name}...`);
+      const texto = await extraerTextoDeArchivo(file);
+      textoArchivoCargado = texto;
+      window.textoPdfExtraido = texto;
+
+      if (fileInfo) {
+        fileInfo.textContent = `${file.name} (${texto.length} caracteres listos)`;
+      }
+      setEstado('Listo');
+    } catch (err) {
+      console.error(err);
+      limpiarAdjuntos();
+      setEstado(`Error al leer archivo: ${err.message}`, true);
+    }
+  }
+
+  if (fileInput) {
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0] || null;
+      await procesarArchivo(file);
+    });
+  }
+
+  // Permitir pegar capturas o imágenes con Ctrl + V
+  window.addEventListener('paste', async (e) => {
+    const clipboardData = e.clipboardData || window.clipboardData;
+    if (!clipboardData) return;
+
+    if (clipboardData.files && clipboardData.files.length > 0) {
+      const archivoDirecto = clipboardData.files[0];
+      if (archivoDirecto && archivoDirecto.type && archivoDirecto.type.startsWith('image/')) {
+        e.preventDefault();
+        await procesarArchivo(archivoDirecto);
+        return;
       }
     }
 
-    throw error;
-  }
-}
+    const items = clipboardData.items;
+    if (!items) return;
 
-async function consultarOllama({ promptText, tieneImagen, image, historial = [], rol = 'estudiante' }) {
-  const baseUrl = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434')
-    .trim()
-    .replace(/\/+$/, '');
-  const endpoint = baseUrl.endsWith('/api/chat') ? baseUrl : `${baseUrl}/api/chat`;
-  const modeloTexto = (process.env.OLLAMA_MODEL || 'llama3.2:1b').trim();
-  const modeloVision = (process.env.OLLAMA_VISION_MODEL || 'moondream').trim();
-  const modeloAUsar = tieneImagen ? modeloVision : modeloTexto;
-
-  const mensajeSistema = {
-    role: 'system',
-    content: obtenerPromptSistemaPorRol(rol),
-  };
-
-  const mensajeActual = {
-    role: 'user',
-    content: promptText,
-  };
-
-  if (tieneImagen) {
-    const { data } = limpiarBase64(image.base64);
-    mensajeActual.images = [data];
-  }
-
-  const messages = [mensajeSistema, ...historial, mensajeActual];
-
-  let apiResponse;
-  try {
-    apiResponse = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(120000),
-      body: JSON.stringify({
-        model: modeloAUsar,
-        messages,
-        stream: false,
-        keep_alive: '15m',
-        options: {
-          num_ctx: 2048,
-          num_predict: 350,
-          temperature: 0.5,
-        },
-      }),
-    });
-  } catch (err) {
-    throw new Error(describirErrorRed(err, `Ollama (${endpoint})`));
-  }
-
-  const { json: data, texto } = await leerRespuestaSegura(apiResponse);
-  if (!apiResponse.ok) {
-    throw new Error(data?.error || texto || `Error al consultar Ollama (${apiResponse.status}).`);
-  }
-
-  return data?.message?.content || 'Sin respuesta de la IA.';
-}
-
-app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'index.html'));
-});
-
-app.get('/api/health', async (req, res) => {
-  const proveedor = resolverProveedorIA();
-  const baseUrl = (process.env.OLLAMA_URL || 'http://127.0.0.1:11434')
-    .trim()
-    .replace(/\/api\/chat\/?$/, '')
-    .replace(/\/+$/, '');
-
-  let ollamaEstado = 'offline';
-  let modelos = [];
-
-  try {
-    const r = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(4000) });
-    if (r.ok) {
-      ollamaEstado = 'online';
-      const info = await r.json();
-      modelos = Array.isArray(info?.models) ? info.models.map((m) => m.name) : [];
-    } else {
-      ollamaEstado = 'unreachable';
+    for (const item of items) {
+      if (item.kind === 'file' && item.type && item.type.startsWith('image/')) {
+        const blob = item.getAsFile();
+        if (blob) {
+          e.preventDefault();
+          const ext = item.type.split('/')[1] || 'png';
+          const archivoCaptura = new File([blob], `captura.${ext}`, { type: item.type });
+          await procesarArchivo(archivoCaptura);
+          break;
+        }
+      }
     }
-  } catch {
-    ollamaEstado = 'offline';
-  }
-
-  res.json({
-    ok: true,
-    server: 'online',
-    provider: proveedor,
-    ollama: ollamaEstado,
-    modelos,
   });
-});
 
-app.post('/api/auth', async (req, res) => {
-  try {
-    const { email, password, nombre, rol, mode } = req.body || {};
+  async function manejarEnvio(promptForzado, esModoPreguntas = false) {
+    const promptUsuario = (promptForzado ?? inputPrompt?.value ?? '').trim();
+    const textoActual = (textoArchivoCargado || window.textoPdfExtraido || '').trim();
 
-    if (!esCorreoUGValido(email)) {
-      return res.status(403).json({
-        error: 'Solo se permiten correos institucionales de la Universidad de Guayaquil (@ug.edu.ec).',
-      });
+    if (!promptUsuario && !textoActual && !imagenCargada) {
+      setEstado('Escribe un prompt o sube una foto/archivo antes de enviar.', true);
+      return;
     }
 
-    if (typeof password !== 'string' || password.trim().length < 6) {
-      return res.status(400).json({
-        error: 'La contraseña debe tener al menos 6 caracteres.',
-      });
+    let promptFinal = promptUsuario;
+    if (!promptFinal) {
+      if (imagenCargada) {
+        promptFinal = esModoPreguntas
+          ? 'Genera preguntas claras y útiles basadas en esta imagen o captura.'
+          : 'Analiza esta imagen o captura y dime qué muestra o qué información relevante contiene.';
+      } else {
+        promptFinal = esModoPreguntas
+          ? rolAutenticado === 'profesor'
+            ? 'Genera preguntas de evaluación y comprensión basadas en el documento'
+            : 'Genera preguntas clave de estudio basadas en el documento'
+          : 'Analiza el contenido proporcionado';
+      }
     }
 
-    const correoNormalizado = email.trim().toLowerCase();
-    const nombreLimpio = typeof nombre === 'string' ? nombre.trim() : '';
-    const rolNormalizado = normalizarRol(rol);
-    const modoNormalizado = mode === 'register' ? 'register' : 'login';
-
-    const resultado = await autenticarEnSupabase({
-      email: correoNormalizado,
-      password,
-      nombre: nombreLimpio,
-      rol: rolNormalizado,
-      mode: modoNormalizado,
-    });
-
-    return res.json({
-      ok: true,
-      mode: modoNormalizado,
-      user: resultado.user,
-      session: resultado.session,
-      requiereConfirmacionCorreo: resultado.requiereConfirmacionCorreo,
-      respaldoLocal: Boolean(resultado.respaldoLocal),
-      message: resultado.requiereConfirmacionCorreo
-        ? 'Cuenta creada. Revisa tu correo institucional para confirmarla o desactiva "Confirm email" en Supabase.'
-        : undefined,
-    });
-  } catch (error) {
-    console.error('Error en /api/auth:', error);
-    const status =
-      error.statusCode && error.statusCode >= 400 && error.statusCode < 600
-        ? error.statusCode
-        : 500;
-
-    return res.status(status).json({
-      error: error.message || 'No se pudo completar la autenticación con Supabase.',
-    });
-  }
-});
-
-app.post('/api/chat', exigirCorreoUG, async (req, res) => {
-  try {
-    const { prompt, image, conversacionId, nombre, rol } = req.body || {};
-    const tieneImagen = Boolean(image && typeof image.base64 === 'string' && image.base64.trim());
-    const textoPrompt = typeof prompt === 'string' ? prompt.trim() : '';
-
-    if (!textoPrompt && !tieneImagen) {
-      return res.status(400).json({ error: 'Escribe un prompt o sube una foto antes de enviar.' });
-    }
-
-    const promptFinal =
-      textoPrompt ||
-      'Analiza esta imagen o captura en detalle y dime qué muestra o qué información relevante contiene.';
-
-    let usuarioDb = null;
-    let convIdActiva = conversacionId || null;
-    let historialPrevio = [];
+    setCargando(true);
+    setRespuesta('');
 
     try {
-      usuarioDb = await guardarUsuarioEnTabla({
-        email: req.userEmail,
+      const respuestaFinal = await enviarFragmentos(
+        textoActual,
+        promptFinal,
+        '/api/chat',
+        (actual, total) => {
+          setEstado(
+            total > 1
+              ? `Procesando parte ${actual} de ${total} con Ollama...`
+              : 'Consultando a Ollama...'
+          );
+        },
+        imagenCargada,
+        correoAutenticado,
+        rolAutenticado,
+        nombreAutenticado
+      );
+
+      setRespuesta(respuestaFinal);
+      setEstado('Listo');
+    } catch (err) {
+      console.error(err);
+      setEstado(`Error de conexión: ${err.message}`, true);
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  function registrarDescarga(nombreArchivo) {
+    const hora = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    historialDescargas.unshift({ nombre: nombreArchivo, hora, rol: rolAutenticado });
+    renderizarDescargasCompartidas();
+  }
+
+  async function descargarArchivo() {
+    const contenido = (ultimaRespuestaIA || responseEl?.textContent || '').trim();
+    if (!contenido || contenido === 'Aquí aparecerá la respuesta de la IA.') {
+      setEstado('No hay contenido generado para descargar.', true);
+      return;
+    }
+
+    const formato = (formatSelect?.value || 'txt').toLowerCase();
+
+    if (formato === 'pdf' && window.jspdf?.jsPDF) {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF();
+      const lineas = doc.splitTextToSize(contenido, 180);
+      doc.text(lineas, 15, 20);
+      const nombre = 'respuesta-ia.pdf';
+      const blob = doc.output('blob');
+      doc.save(nombre);
+      await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
+      registrarDescarga(nombre);
+      setEstado('PDF descargado.');
+      return;
+    }
+
+    if (formato === 'docx' && window.docx) {
+      const { Document, Packer, Paragraph } = window.docx;
+      const parrafos = contenido.split('\n').map((linea) => new Paragraph(linea));
+      const doc = new Document({ sections: [{ children: parrafos }] });
+      const blob = await Packer.toBlob(doc);
+      const nombre = 'respuesta-ia.docx';
+      dispararDescargaBlob(blob, nombre);
+      await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
+      registrarDescarga(nombre);
+      setEstado('Word (.docx) descargado.');
+      return;
+    }
+
+    if (formato === 'xlsx' && window.XLSX) {
+      const filas = contenido.split('\n').map((linea) => [linea]);
+      const hoja = window.XLSX.utils.aoa_to_sheet(filas);
+      const libro = window.XLSX.utils.book_new();
+      window.XLSX.utils.book_append_sheet(libro, hoja, 'Respuesta');
+      const nombre = 'respuesta-ia.xlsx';
+      window.XLSX.writeFile(libro, nombre);
+      const wbout = window.XLSX.write(libro, { bookType: 'xlsx', type: 'array' });
+      await subirDescargaASupabaseStorage(
+        new Blob([wbout], { type: 'application/octet-stream' }),
         nombre,
-        rol,
-      });
-      convIdActiva = await asegurarConversacion({
-        usuarioId: usuarioDb?.id || null,
-        conversacionId: convIdActiva,
-        primerMensaje: promptFinal,
-      });
-      historialPrevio = await obtenerHistorialConversacion(convIdActiva, 6);
-      await guardarMensaje({
-        conversacionId: convIdActiva,
-        rol: 'user',
-        contenido: promptFinal,
-      });
-    } catch (dbErr) {
-      console.error('Error guardando usuario/mensaje inicial en Supabase:', dbErr.message);
+        correoAutenticado
+      );
+      registrarDescarga(nombre);
+      setEstado('Excel (.xlsx) descargado.');
+      return;
     }
 
-    const rolActivo = normalizarRol(rol || usuarioDb?.rol);
-    const proveedorElegido = resolverProveedorIA();
+    const ext = formato === 'md' ? 'md' : 'txt';
+    const nombre = `respuesta-ia.${ext}`;
+    const blob = new Blob([contenido], { type: 'text/plain;charset=utf-8' });
+    dispararDescargaBlob(blob, nombre);
+    await subirDescargaASupabaseStorage(blob, nombre, correoAutenticado);
+    registrarDescarga(nombre);
+    setEstado(`Archivo .${ext} descargado.`);
+  }
 
-    const reply = await consultarOllama({
-      promptText: promptFinal,
-      tieneImagen,
-      image,
-      historial: historialPrevio,
-      rol: rolActivo,
-    });
+  function dispararDescargaBlob(blob, nombreArchivo) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nombreArchivo;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
 
-    try {
-      await guardarMensaje({
-        conversacionId: convIdActiva,
-        rol: 'assistant',
-        contenido: reply,
-      });
-    } catch (dbErr) {
-      console.error('Error guardando respuesta de IA en Supabase:', dbErr.message);
-    }
+  if (sendBtn) {
+    sendBtn.addEventListener('click', () => manejarEnvio(undefined, false));
+  }
 
-    res.json({
-      reply,
-      conversacionId: convIdActiva,
-      usuarioId: usuarioDb?.id || null,
-      rol: rolActivo,
-      provider: proveedorElegido,
-    });
-  } catch (error) {
-    console.error('Error en /api/chat:', error);
-
-    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
-      return res.status(504).json({
-        error: 'La IA tardó demasiado en responder (se superó el límite de tiempo).',
-      });
-    }
-
-    res.status(500).json({
-      error: error.message || 'No se pudo conectar con el servicio de IA.',
+  if (questionsBtn) {
+    questionsBtn.addEventListener('click', () => {
+      const textoBase = inputPrompt?.value?.trim() || '';
+      manejarEnvio(textoBase, true);
     });
   }
-});
 
-app.get('/api/conversaciones', exigirCorreoUG, async (req, res) => {
-  try {
-    const usuarios = await supabaseRest('usuarios', {
-      method: 'GET',
-      query: `?email=eq.${encodeURIComponent(req.userEmail)}&select=id`,
-    });
-
-    if (!Array.isArray(usuarios) || usuarios.length === 0) {
-      return res.json({ conversaciones: [] });
-    }
-
-    const conversaciones = await supabaseRest('conversaciones', {
-      method: 'GET',
-      query: `?usuario_id=eq.${encodeURIComponent(usuarios[0].id)}&order=creado_en.desc`,
-    });
-
-    res.json({ conversaciones: conversaciones || [] });
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+  if (downloadBtn) {
+    downloadBtn.addEventListener('click', descargarArchivo);
   }
-});
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Servidor corriendo en puerto ${PORT}`);
 });
