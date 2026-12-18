@@ -168,13 +168,13 @@ select {
   color: #ffffff;
 }
 
-/* Separador visual antes de Descargas */
+/* Separación antes de Descargas sin línea */
 .sidebar-nav > *:last-child,
 .nav-menu > *:last-child {
   margin-top: 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
-  padding-top: 14px;
-  border-radius: 0;
+  border-top: none;
+  padding-top: 10px;
+  border-radius: 10px;
 }
 
 .user-badge {
