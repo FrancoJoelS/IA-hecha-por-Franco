@@ -129,7 +129,7 @@ select {
 .nav-menu {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   margin-top: 16px;
 }
 
@@ -140,12 +140,12 @@ select {
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
+  min-height: 42px;
+  padding: 9px 14px;
   border-radius: 10px;
   background: transparent;
   color: #e2e8f0;
-  font-size: 0.95rem;
+  font-size: 0.94rem;
   font-weight: 500;
   text-align: left;
   white-space: normal;
@@ -168,10 +168,10 @@ select {
   color: #ffffff;
 }
 
-/* Descargas separado al final del menú */
+/* Separador visual antes de Descargas */
 .sidebar-nav > *:last-child,
 .nav-menu > *:last-child {
-  margin-top: 18px;
+  margin-top: 14px;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
   padding-top: 14px;
   border-radius: 0;

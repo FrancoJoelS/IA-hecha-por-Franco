@@ -98,40 +98,55 @@
             </div>
 
             <!-- Menú Estudiante -->
-            <nav id="menuEstudiante" class="sidebar-nav">
-              <a href="#rendimientoSection" class="nav-btn active" style="text-decoration: none; display: block;">
+            <nav id="menuEstudiante" class="sidebar-nav nav-menu">
+              <a href="#rendimientoSection" class="nav-btn nav-item active" data-section="rendimiento" style="text-decoration: none; display: block;">
                 Mi Rendimiento
               </a>
-              <a href="#materiasSection" class="nav-btn" style="text-decoration: none; display: block;">
-                Materias y Notas
+              <a href="#materiasSection" class="nav-btn nav-item" data-section="materias" style="text-decoration: none; display: block;">
+                Materias
               </a>
-              <a href="#mensajesEstudianteSection" class="nav-btn" style="text-decoration: none; display: block;">
-                Avisos y Mensajes
+              <a href="#notasSection" class="nav-btn nav-item" data-section="notas" style="text-decoration: none; display: block;">
+                Notas
               </a>
-              <a href="#chatSection" class="nav-btn" style="text-decoration: none; display: block;">
-                Tutoría y Recomendaciones IA
+              <a href="#avisoFaltantesEstudiante" class="nav-btn nav-item" data-section="avisos" style="text-decoration: none; display: block;">
+                Avisos
               </a>
-              <a href="#sharedDownloadsBox" class="nav-btn" style="text-decoration: none; display: block;">
+              <a href="#mensajesEstudianteSection" class="nav-btn nav-item" data-section="mensajes" style="text-decoration: none; display: block;">
+                Mensajes
+              </a>
+              <a href="#chatSection" class="nav-btn nav-item" data-section="tutoria" style="text-decoration: none; display: block;">
+                Tutoría
+              </a>
+              <a href="#recomendacionesSection" class="nav-btn nav-item" data-section="recomendaciones" style="text-decoration: none; display: block;">
+                Recomendaciones IA
+              </a>
+              <a href="#sharedDownloadsBox" class="nav-btn nav-item" data-section="descargas" style="text-decoration: none; display: block;">
                 Descargas
               </a>
             </nav>
 
             <!-- Menú Docente -->
-            <nav id="menuDocente" class="sidebar-nav" style="display: none;">
-              <a href="#docenteResumenSection" class="nav-btn active" style="text-decoration: none; display: block;">
-                Cursos y Resumen
+            <nav id="menuDocente" class="sidebar-nav nav-menu" style="display: none;">
+              <a href="#docenteResumenSection" class="nav-btn nav-item active" data-section="cursos" style="text-decoration: none; display: block;">
+                Cursos
               </a>
-              <a href="#calificacionesSection" class="nav-btn" style="text-decoration: none; display: block;">
+              <a href="#docenteResumenSection" class="nav-btn nav-item" data-section="resumen" style="text-decoration: none; display: block;">
+                Resumen
+              </a>
+              <a href="#calificacionesSection" class="nav-btn nav-item" data-section="calificaciones" style="text-decoration: none; display: block;">
                 Calificaciones (CSV)
               </a>
-              <a href="#mensajesDocenteSection" class="nav-btn" style="text-decoration: none; display: block;">
+              <a href="#mensajesDocenteSection" class="nav-btn nav-item" data-section="mensajes-docente" style="text-decoration: none; display: block;">
                 Mensajes a Estudiantes
               </a>
-              <a href="#chatSection" class="nav-btn" style="text-decoration: none; display: block;">
+              <a href="#chatSection" class="nav-btn nav-item" data-section="asistente" style="text-decoration: none; display: block;">
                 Asistente IA
               </a>
-              <a href="#sharedDownloadsBox" class="nav-btn" style="text-decoration: none; display: block;">
-                Reportes y Descargas
+              <a href="#sharedDownloadsBox" class="nav-btn nav-item" data-section="reportes" style="text-decoration: none; display: block;">
+                Reportes
+              </a>
+              <a href="#sharedDownloadsBox" class="nav-btn nav-item" data-section="descargas-docente" style="text-decoration: none; display: block;">
+                Descargas
               </a>
             </nav>
           </div>
@@ -164,151 +179,4 @@
                   <div style="font-size: 0.85rem; opacity: 0.8;">Promedio General</div>
                   <div id="est-promedio" style="font-size: 1.8rem; font-weight: 700;">—</div>
                 </div>
-                <div style="padding: 14px 18px; border-radius: 10px; border: 1px solid #cbd5e1; min-width: 160px;">
-                  <div style="font-size: 0.85rem; opacity: 0.8;">Materias Aprobadas</div>
-                  <div id="est-aprobadas" style="font-size: 1.8rem; font-weight: 700;">0/0</div>
-                </div>
-              </div>
-            </div>
-
-            <div id="materiasSection" class="card-simple">
-              <h3 style="margin-top: 0;">Rendimiento por materia</h3>
-              <table style="width: 100%; border-collapse: collapse;">
-                <thead>
-                  <tr>
-                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Materia</th>
-                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Calificación</th>
-                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Estado</th>
-                  </tr>
-                </thead>
-                <tbody id="tabla-materias-estudiante">
-                  <tr>
-                    <td colspan="3" style="padding: 10px;">
-                      Aún no hay materias ni calificaciones registradas. Aparecerán aquí cuando tu profesor las suba.
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div id="mensajesEstudianteSection" class="card-simple">
-              <h3 style="margin-top: 0;">Mensajes del Profesor</h3>
-              <div id="listaMensajesEstudiante" class="estado">
-                No tienes mensajes del profesor por el momento.
-              </div>
-            </div>
-          </section>
-
-          <!-- VISTA DOCENTE -->
-          <section id="vistaDocentePanel" style="display: none;">
-            <div id="docenteResumenSection" class="card-simple">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
-                <h3 style="margin: 0;">Resumen del Curso</h3>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                  <label for="filtroCursoSelect" style="font-size: 0.9rem; font-weight: 600;">Curso:</label>
-                  <select id="filtroCursoSelect" title="Filtrar por curso">
-                    <option value="">Todos los cursos</option>
-                  </select>
-                  <button id="exportarReporteCsvBtn" type="button">Descargar reporte CSV</button>
-                </div>
-              </div>
-
-              <div style="display: flex; gap: 16px; flex-wrap: wrap;">
-                <div style="padding: 14px 18px; border-radius: 10px; border: 1px solid #cbd5e1; min-width: 140px;">
-                  <div style="font-size: 0.85rem; opacity: 0.8;">Total Estudiantes</div>
-                  <div id="doc-total" style="font-size: 1.8rem; font-weight: 700;">0</div>
-                </div>
-                <div style="padding: 14px 18px; border-radius: 10px; border: 1px solid #cbd5e1; min-width: 140px;">
-                  <div style="font-size: 0.85rem; opacity: 0.8;">Aprobados</div>
-                  <div id="doc-aprobados" style="font-size: 1.8rem; font-weight: 700;">0</div>
-                </div>
-                <div style="padding: 14px 18px; border-radius: 10px; border: 1px solid #cbd5e1; min-width: 140px;">
-                  <div style="font-size: 0.85rem; opacity: 0.8;">En riesgo</div>
-                  <div id="doc-riesgo" style="font-size: 1.8rem; font-weight: 700;">0</div>
-                </div>
-              </div>
-            </div>
-
-            <div id="calificacionesSection" class="card-simple">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
-                <h3 style="margin: 0;">Lista de Estudiantes y Calificaciones</h3>
-                <div>
-                  <input type="file" id="csvCalificacionesInput" accept=".csv" style="display: none;" />
-                  <button id="btnSubirCsvDocente" type="button">Subir lista CSV</button>
-                </div>
-              </div>
-              <div id="estadoCsvDocente" class="estado" style="margin-bottom: 10px;">
-                Formato CSV sugerido: <code>Nombre,Nota,Materia,Correo</code>
-              </div>
-              <table style="width: 100%; border-collapse: collapse;">
-                <thead>
-                  <tr>
-                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Nombre</th>
-                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Promedio</th>
-                    <th style="text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1;">Estado</th>
-                  </tr>
-                </thead>
-                <tbody id="tabla-estudiantes-docente">
-                  <tr>
-                    <td colspan="3" style="padding: 8px;">Sin estudiantes cargados aún.</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div id="mensajesDocenteSection" class="card-simple">
-              <h3 style="margin-top: 0; margin-bottom: 10px;">Enviar Mensaje o Aviso a un Estudiante</h3>
-              <div style="display: flex; flex-direction: column; gap: 10px;">
-                <input
-                  type="email"
-                  id="correoDestinoMensaje"
-                  placeholder="Correo del estudiante (ej. estudiante@ug.edu.ec)"
-                />
-                <textarea
-                  id="textoMensajeDocente"
-                  rows="3"
-                  placeholder="Escribe un aviso o recomendación académica para el estudiante..."
-                ></textarea>
-                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                  <button id="btnEnviarMensajeDocente" type="button">Enviar mensaje</button>
-                  <span id="estadoMensajeDocente" class="estado"></span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <!-- CHAT Y ASISTENTE IA -->
-          <section id="chatSection" class="card-simple">
-            <h3 style="margin-top: 0;">Asistente Académico IA</h3>
-            <div style="display: flex; flex-direction: column; gap: 10px;">
-              <textarea
-                id="promptInput"
-                rows="3"
-                placeholder="Escribe tu consulta académica, pide un resumen o genera preguntas..."
-              ></textarea>
-              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <button id="sendBtn" type="button">Enviar consulta</button>
-                <span id="chatStatus" class="estado"></span>
-              </div>
-              <div id="chatOutput" class="estado" style="white-space: pre-wrap; margin-top: 6px;"></div>
-            </div>
-          </section>
-
-          <!-- DESCARGAS COMPARTIDAS -->
-          <section id="sharedDownloadsBox" class="card-simple">
-            <h3 style="margin-top: 0; margin-bottom: 10px;">Descargas y Exportación</h3>
-            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-              <button id="downloadTxtBtn" type="button">Descargar TXT</button>
-              <button id="downloadPdfBtn" type="button">Descargar PDF</button>
-              <button id="downloadDocxBtn" type="button">Descargar DOCX</button>
-              <button id="downloadXlsxBtn" type="button">Descargar XLSX</button>
-            </div>
-          </section>
-        </main>
-      </div>
-    </div>
-  </div>
-
-  <script src="app.js"></script>
-</body>
-</html>
+                <div style="padding: 14px 18px; border-radius: 10px;
