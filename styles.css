@@ -125,25 +125,56 @@ select {
   border-bottom: 1px solid rgba(255, 255, 255, 0.16);
 }
 
-.sidebar-nav {
+.sidebar-nav,
+.nav-menu {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   margin-top: 16px;
 }
 
-.nav-btn {
-  padding: 10px 12px;
-  border-radius: 8px;
+.nav-btn,
+.sidebar-nav a,
+.sidebar-nav button,
+.nav-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: transparent;
   color: #e2e8f0;
   font-size: 0.95rem;
   font-weight: 500;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.nav-btn:hover,
+.sidebar-nav a:hover,
+.sidebar-nav button:hover,
+.nav-item:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
 }
 
 .nav-btn.active,
-.nav-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
+.sidebar-nav a.active,
+.sidebar-nav button.active,
+.nav-item.active {
+  background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
+}
+
+/* Descargas separado al final del menú */
+.sidebar-nav > *:last-child,
+.nav-menu > *:last-child {
+  margin-top: 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  padding-top: 14px;
+  border-radius: 0;
 }
 
 .user-badge {
@@ -318,29 +349,7 @@ button:disabled {
     width: 100%;
   }
 
- .content-area {
-  padding: 16px;
-}
-
-.sidebar-nav,
-.nav-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px;
-}
-
-.sidebar-nav a,
-.sidebar-nav button,
-.nav-item {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  text-align: left;
-  white-space: normal;
-  line-height: 1.25;
-  box-sizing: border-box;
+  .content-area {
+    padding: 16px;
   }
+}
