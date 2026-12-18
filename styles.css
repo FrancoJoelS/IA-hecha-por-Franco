@@ -318,7 +318,29 @@ button:disabled {
     width: 100%;
   }
 
-  .content-area {
-    padding: 16px;
-  }
+ .content-area {
+  padding: 16px;
+}
+
+.sidebar-nav,
+.nav-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+}
+
+.sidebar-nav a,
+.sidebar-nav button,
+.nav-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.25;
+  box-sizing: border-box;
 }
