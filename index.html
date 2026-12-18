@@ -50,6 +50,44 @@
 
     <!-- Aplicación principal -->
     <div id="mainApp" style="display: none; width: 100%;">
+      <!-- Avisos y Mensajes fijados arriba a la derecha -->
+      <div id="avisosEsquinaDerecha" style="position: fixed; top: 16px; right: 18px; z-index: 999;">
+        <button
+          id="btnAvisosEsquina"
+          type="button"
+          style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 999px; border: 1px solid #cbd5e1; background: #0f172a; color: #ffffff; font-weight: 600; cursor: pointer; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);"
+        >
+          <span>Avisos y Mensajes</span>
+          <span
+            id="badgeAvisosEsquina"
+            style="background: #f59e0b; color: #0f172a; border-radius: 999px; padding: 2px 8px; font-size: 0.8rem; font-weight: 700;"
+          >0</span>
+        </button>
+
+        <div
+          id="panelAvisosEsquina"
+          style="display: none; position: absolute; top: 48px; right: 0; width: 340px; max-height: 420px; overflow-y: auto; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);"
+        >
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <strong>Avisos y Mensajes</strong>
+            <button
+              id="cerrarAvisosEsquina"
+              type="button"
+              style="border: none; background: transparent; cursor: pointer; font-weight: 700; font-size: 1rem;"
+            >✕</button>
+          </div>
+
+          <div
+            id="avisoEsquinaBloque"
+            style="display: none; padding: 10px; border-left: 4px solid #f59e0b; background: #fffbeb; border-radius: 6px; margin-bottom: 10px; font-size: 0.88rem;"
+          ></div>
+
+          <div id="listaMensajesEsquina" style="font-size: 0.88rem; color: #334155;">
+            No tienes mensajes del profesor por el momento.
+          </div>
+        </div>
+      </div>
+
       <div class="app">
         <aside class="sidebar">
           <div>

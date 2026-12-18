@@ -619,6 +619,26 @@ document.addEventListener('DOMContentLoaded', () => {
   const authStatus = document.querySelector('#authStatus');
   const logoutBtn = document.querySelector('#logoutBtn');
   const userBadge = document.querySelector('#userBadge');
+  // Widget Avisos y Mensajes (esquina superior derecha)
+  const btnAvisosEsquina = document.querySelector('#btnAvisosEsquina');
+  const panelAvisosEsquina = document.querySelector('#panelAvisosEsquina');
+  const cerrarAvisosEsquina = document.querySelector('#cerrarAvisosEsquina');
+  const badgeAvisosEsquina = document.querySelector('#badgeAvisosEsquina');
+  const avisoEsquinaBloque = document.querySelector('#avisoEsquinaBloque');
+  const listaMensajesEsquina = document.querySelector('#listaMensajesEsquina');
+
+  if (btnAvisosEsquina && panelAvisosEsquina) {
+    btnAvisosEsquina.addEventListener('click', () => {
+      panelAvisosEsquina.style.display =
+        panelAvisosEsquina.style.display === 'none' ? 'block' : 'none';
+    });
+  }
+
+  if (cerrarAvisosEsquina && panelAvisosEsquina) {
+    cerrarAvisosEsquina.addEventListener('click', () => {
+      panelAvisosEsquina.style.display = 'none';
+    });
+  }
   const roleHint = document.querySelector('#roleHint');
 
   // Menús y paneles por rol
