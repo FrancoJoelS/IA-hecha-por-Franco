@@ -640,6 +640,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
   const roleHint = document.querySelector('#roleHint');
+  const bannerGreeting = document.querySelector('#bannerGreeting');
 
   // Menús y paneles por rol
   const menuEstudiante = document.querySelector('#menuEstudiante');
@@ -751,11 +752,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (vistaEstudiantePanel) vistaEstudiantePanel.style.display = esDocente ? 'none' : 'block';
     if (vistaDocentePanel) vistaDocentePanel.style.display = esDocente ? 'block' : 'none';
 
-    if (roleHint) {
-      roleHint.textContent = esDocente
-        ? 'Modo Profesor activo: sube listas CSV de calificaciones, envía avisos a estudiantes, revisa cursos y reportes, o crea actividades y guías con IA.'
-        : 'Modo Estudiante activo: consulta tu rendimiento por materia, promedio general, materias aprobadas, mensajes del profesor o pide ayuda con IA.';
-    }
+   if (roleHint) {
+  roleHint.textContent = 'Bienvenido';
+}
+
+formatearNombreBanner(usuarioActual, esDocente ? 'profesor' : 'estudiante');
+}
+
 
     if (inputPrompt) {
       inputPrompt.placeholder = esDocente
@@ -1355,3 +1358,19 @@ document.addEventListener('DOMContentLoaded', () => {
     downloadXlsxBtn.addEventListener('click', () => descargarArchivo('xlsx'));
   }
 });
+function formatearNombreBanner(usuario, rol) {
+  const rawName =
+    usuario?.user_metadata?.nombre ||
+    usuario?.user_metadata?.full_name ||
+    (usuario?.email ? usuario.email.split("@")[0].replace(/[._-]+/g, " ") : "Usuario");
+
+  const nombreLimpio = rawName.trim().toUpperCase();
+  const esDocente = rol === "profesor" || rol === "docente";
+  const prefijo = esDocente && !nombreLimpio.startsWith("ING.") ? "ING. " : "";
+
+  const greetingEl = document.getElementById("bannerGreeting");
+  const hintEl = document.getElementById("roleHint");
+
+  if (greetingEl) greetingEl.textContent = `Hola, ${prefijo}${nombreLimpio}`;
+  if (hintEl) hintEl.textContent = "Bienvenido";
+}
