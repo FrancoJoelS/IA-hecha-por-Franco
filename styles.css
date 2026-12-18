@@ -168,14 +168,6 @@ select {
   color: #ffffff;
 }
 
-/* Separación antes de Descargas sin línea */
-.sidebar-nav > *:last-child,
-.nav-menu > *:last-child {
-  margin-top: 14px;
-  border-top: none;
-  padding-top: 10px;
-  border-radius: 10px;
-}
 
 .user-badge {
   font-size: 0.85rem;
