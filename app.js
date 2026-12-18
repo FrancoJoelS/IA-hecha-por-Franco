@@ -742,31 +742,34 @@ document.addEventListener('DOMContentLoaded', () => {
     imagePreview.src = urlVistaPreviaActual;
     imagePreviewBox.style.display = 'block';
   }
-
   function aplicarInterfazPorRol(rol) {
-    const normalizado = normalizarRolFrontend(rol);
-    const esDocente = normalizado === 'profesor';
+  const normalizado = normalizarRolFrontend(rol);
+  const esDocente = normalizado === 'profesor';
 
-    if (menuEstudiante) menuEstudiante.style.display = esDocente ? 'none' : 'block';
-    if (menuDocente) menuDocente.style.display = esDocente ? 'block' : 'none';
-    if (vistaEstudiantePanel) vistaEstudiantePanel.style.display = esDocente ? 'none' : 'block';
-    if (vistaDocentePanel) vistaDocentePanel.style.display = esDocente ? 'block' : 'none';
+  if (menuEstudiante) menuEstudiante.style.display = esDocente ? 'none' : 'block';
+  if (menuDocente) menuDocente.style.display = esDocente ? 'block' : 'none';
+  if (vistaEstudiantePanel) vistaEstudiantePanel.style.display = esDocente ? 'none' : 'block';
+  if (vistaDocentePanel) vistaDocentePanel.style.display = esDocente ? 'block' : 'none';
 
-   if (roleHint) {
-  roleHint.textContent = 'Bienvenido';
-}
-
-formatearNombreBanner(usuarioActual, esDocente ? 'profesor' : 'estudiante');
-}
-
-
-    if (inputPrompt) {
-      inputPrompt.placeholder = esDocente
-        ? 'Ejemplo: crea una guía de ejercicios y 10 preguntas de evaluación...'
-        : 'Ejemplo: explícame este tema paso a paso o dame recomendaciones para mejorar mis notas...';
-    }
+  if (roleHint) {
+    roleHint.textContent = 'Bienvenido';
   }
 
+  const usuarioBanner =
+    typeof usuarioActual !== 'undefined'
+      ? usuarioActual
+      : { email: correoAutenticado, user_metadata: { nombre: nombreAutenticado } };
+
+  if (typeof formatearNombreBanner === 'function') {
+    formatearNombreBanner(usuarioBanner, esDocente ? 'profesor' : 'estudiante');
+  }
+
+  if (inputPrompt) {
+    inputPrompt.placeholder = esDocente
+      ? 'Ejemplo: crea una guía de ejercicios y 10 preguntas de evaluación...'
+      : 'Ejemplo: explícame este tema paso a paso o dame recomendaciones para mejorar mis notas...';
+  }
+}
   async function refrescarPanelEstudiante(correo) {
     const datosEst = await cargarDatosEstudiante(correo);
     if (datosEst) {
@@ -930,20 +933,23 @@ formatearNombreBanner(usuarioActual, esDocente ? 'profesor' : 'estudiante');
     }
   }
 
-  function cerrarSesion() {
-    correoAutenticado = '';
-    nombreAutenticado = '';
-    rolAutenticado = 'estudiante';
-    try {
-      localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignorar si localStorage no está disponible
-    }
-    if (mainApp) mainApp.style.display = 'none';
-    if (loginBox) loginBox.style.display = 'block';
-    if (authPassword) authPassword.value = '';
-    setEstadoAuth('Sesión cerrada.');
+ function cerrarSesion() {
+  correoAutenticado = '';
+  nombreAutenticado = '';
+  rolAutenticado = 'estudiante';
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Ignorar si localStorage no está disponible
   }
+  if (mainApp) mainApp.style.display = 'none';
+  if (loginBox) loginBox.style.display = 'block';
+  if (authPassword) authPassword.value = '';
+  if (typeof formatearNombreBanner === 'function') {
+    formatearNombreBanner(null, 'estudiante');
+  }
+  setEstadoAuth('Sesión cerrada.');
+}
 
   // Restaurar sesión previa si existe y es válida
   let sesionGuardada = null;
