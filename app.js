@@ -755,6 +755,44 @@ document.addEventListener('DOMContentLoaded', () => {
     roleHint.textContent = 'Bienvenido';
   }
 
+  const inputPrompt = document.getElementById('inputPrompt');
+const btnDocGenerarExamen = document.getElementById('btnDocGenerarExamen');
+const btnDocRevisarExamen = document.getElementById('btnDocRevisarExamen');
+const btnDocGenerarPreguntas = document.getElementById('btnDocGenerarPreguntas');
+
+function prepararAccionDocente(plantilla, placeholder) {
+  if (!inputPrompt) return;
+  inputPrompt.value = plantilla;
+  inputPrompt.placeholder = placeholder;
+  inputPrompt.focus();
+}
+
+if (btnDocGenerarExamen) {
+  btnDocGenerarExamen.addEventListener('click', () => {
+    prepararAccionDocente(
+      'Actúa como docente universitario de TI. Genera un examen estructurado sobre el tema: [ESCRIBE EL TEMA]. Incluye: 5 preguntas de opción múltiple, 3 preguntas de desarrollo corto, puntaje por sección y la hoja de respuestas al final.',
+      'Escribe el tema del examen...'
+    );
+  });
+}
+
+if (btnDocRevisarExamen) {
+  btnDocRevisarExamen.addEventListener('click', () => {
+    prepararAccionDocente(
+      'Actúa como docente universitario de TI. Revisa el siguiente examen o respuesta del estudiante (texto o imagen adjunta). Indica: 1) calificación sugerida sobre 10, 2) aciertos, 3) errores detectados y 4) retroalimentación clara para mejorar.',
+      'Pega las respuestas o adjunta la foto/PDF del examen...'
+    );
+  });
+}
+
+if (btnDocGenerarPreguntas) {
+  btnDocGenerarPreguntas.addEventListener('click', () => {
+    prepararAccionDocente(
+      'Actúa como docente universitario de TI. Genera un banco de 10 preguntas variadas (fácil, media y difícil) sobre el tema: [ESCRIBE EL TEMA], con su respuesta correcta explicada brevemente.',
+      'Escribe el tema para el banco de preguntas...'
+    );
+  });
+}
   const usuarioBanner =
     typeof usuarioActual !== 'undefined'
       ? usuarioActual
