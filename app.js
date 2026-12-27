@@ -831,9 +831,6 @@ if (docFileInput) {
   });
 }
 
-const btnDocGenerarExamen = document.getElementById('btnDocGenerarExamen');
-const btnDocRevisarExamen = document.getElementById('btnDocRevisarExamen');
-const btnDocGenerarPreguntas = document.getElementById('btnDocGenerarPreguntas');
 
 if (btnDocGenerarExamen) {
   btnDocGenerarExamen.addEventListener('click', () => abrirSelectorDocente('generar-examen'));
