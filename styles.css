@@ -345,3 +345,16 @@ button:disabled {
     padding: 16px;
   }
 }
+
+.btn-doc {
+  padding: 8px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.btn-doc:hover {
+  background: #e2e8f0;
+}
