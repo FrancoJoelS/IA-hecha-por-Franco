@@ -777,32 +777,112 @@ function prepararAccionDocente(plantilla, placeholder) {
   caja.scrollIntoView({ behavior: 'smooth', block: 'center' });
   caja.focus();
 }
+
+let modoDocenteArchivo = null;
+const docFileInput = document.getElementById('docFileInput');
+
+function abrirSelectorDocente(modo) {
+  modoDocenteArchivo = modo;
+  if (!docFileInput) return;
+  docFileInput.value = '';
+  docFileInput.click();
+}
+
+async function extraerTextoPdf(file) {
+  if (!window.pdfjsLib) return '';
+  const buffer = await file.arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+  let texto = '';
+
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const page = await pdf.getPage(i);
+    const content = await page.getTextContent();
+    texto += content.items.map((item) => item.str).join(' ') + '\n';
+  }
+  return texto.trim();
+}
+
+if (docFileInput) {
+  docFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const estado = document.getElementById('chatStatus');
+    if (estado) estado.textContent = `Leyendo ${file.name}...`;
+
+    let contenido = '';
+    if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+      contenido = await extraerTextoPdf(file);
+    } else if (file.type.startsWith('text/')) {
+      contenido = await file.text();
+    }
+
+    const recorte = contenido.slice(0, 12000);
+    const plantillas = {
+      'generar-preguntas': `Genera 10 preguntas de evaluación (variadas y con respuestas) basadas en este documento (${file.name}):\n\n${recorte || '[PDF sin texto seleccionable: envíalo al backend para OCR/visión]'}`,
+      'revisar-examen': `Revisa este examen subido (${file.name}), califica cada respuesta, señala errores y da retroalimentación breve:\n\n${recorte || '[Examen escaneado: envíalo al endpoint de visión/OCR]'}`,
+      'generar-examen': `Crea un examen completo (con rúbrica y solucionario) a partir de este PDF (${file.name}):\n\n${recorte || '[PDF sin texto seleccionable: envíalo al endpoint de visión/OCR]'}`
+    };
+
+    prepararAccionDocente(
+      plantillas[modoDocenteArchivo] || recorte,
+      'Revisa el prompt generado y pulsa Enviar consulta'
+    );
+  });
+}
+
+const btnDocGenerarExamen = document.getElementById('btnDocGenerarExamen');
+const btnDocRevisarExamen = document.getElementById('btnDocRevisarExamen');
+const btnDocGenerarPreguntas = document.getElementById('btnDocGenerarPreguntas');
+
 if (btnDocGenerarExamen) {
-  btnDocGenerarExamen.addEventListener('click', () => {
-    prepararAccionDocente(
-      'Actúa como docente universitario de TI. Genera un examen estructurado sobre el tema: [ESCRIBE EL TEMA]. Incluye: 5 preguntas de opción múltiple, 3 preguntas de desarrollo corto, puntaje por sección y la hoja de respuestas al final.',
-      'Escribe el tema del examen...'
-    );
-  });
+  btnDocGenerarExamen.addEventListener('click', () => abrirSelectorDocente('generar-examen'));
 }
-
 if (btnDocRevisarExamen) {
-  btnDocRevisarExamen.addEventListener('click', () => {
+  btnDocRevisarExamen.addEventListener('click', () => abrirSelectorDocente('revisar-examen'));
+}
+if (btnDocGenerarPreguntas) {
+  btnDocGenerarPreguntas.addEventListener('click', () => abrirSelectorDocente('generar-preguntas'));
+}
+if (docFileInput) {
+  docFileInput.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const estado = document.getElementById('chatStatus');
+    if (estado) estado.textContent = `Leyendo ${file.name}...`;
+
+    let contenido = '';
+    if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+      contenido = await extraerTextoPdf(file);
+    } else if (file.type.startsWith('text/')) {
+      contenido = await file.text();
+    }
+
+    const recorte = contenido.slice(0, 12000);
+    const plantillas = {
+      'generar-preguntas': `Genera 10 preguntas de evaluación (variadas y con respuestas) basadas en este documento (${file.name}):\n\n${recorte || '[PDF sin texto seleccionable: envíalo al backend para OCR/visión]'}`,
+      'revisar-examen': `Revisa este examen subido (${file.name}), califica cada respuesta, señala errores y da retroalimentación breve:\n\n${recorte || '[Examen escaneado: envíalo al endpoint de visión/OCR]'}`,
+      'generar-examen': `Crea un examen completo (con rúbrica y solucionario) a partir de este PDF (${file.name}):\n\n${recorte || '[PDF sin texto seleccionable: envíalo al endpoint de visión/OCR]'}`
+    };
+
     prepararAccionDocente(
-      'Actúa como docente universitario de TI. Revisa el siguiente examen o respuesta del estudiante (texto o imagen adjunta). Indica: 1) calificación sugerida sobre 10, 2) aciertos, 3) errores detectados y 4) retroalimentación clara para mejorar.',
-      'Pega las respuestas o adjunta la foto/PDF del examen...'
+      plantillas[modoDocenteArchivo] || recorte,
+      'Revisa el prompt generado y pulsa Enviar consulta'
     );
   });
 }
 
-if (btnDocGenerarPreguntas) {
-  btnDocGenerarPreguntas.addEventListener('click', () => {
-    prepararAccionDocente(
-      'Actúa como docente universitario de TI. Genera un banco de 10 preguntas variadas (fácil, media y difícil) sobre el tema: [ESCRIBE EL TEMA], con su respuesta correcta explicada brevemente.',
-      'Escribe el tema para el banco de preguntas...'
-    );
-  });
+if (btnDocGenerarExamen) {
+  btnDocGenerarExamen.addEventListener('click', () => abrirSelectorDocente('generar-examen'));
 }
+if (btnDocRevisarExamen) {
+  btnDocRevisarExamen.addEventListener('click', () => abrirSelectorDocente('revisar-examen'));
+}
+if (btnDocGenerarPreguntas) {
+  btnDocGenerarPreguntas.addEventListener('click', () => abrirSelectorDocente('generar-preguntas'));
+}
+
   const usuarioBanner =
     typeof usuarioActual !== 'undefined'
       ? usuarioActual
