@@ -761,13 +761,19 @@ const btnDocRevisarExamen = document.getElementById('btnDocRevisarExamen');
 const btnDocGenerarPreguntas = document.getElementById('btnDocGenerarPreguntas');
 
 function prepararAccionDocente(plantilla, placeholder) {
-  const caja = document.getElementById('inputPrompt'); // cámbialo si tu textarea tiene otro id
+  const caja =
+    document.getElementById('promptInput') ||
+    document.querySelector('#chatSection textarea');
+  const estado = document.getElementById('chatStatus');
+
   if (!caja) {
     console.warn('No se encontró el textarea de consulta IA.');
     return;
   }
+
   caja.value = plantilla;
   caja.placeholder = placeholder;
+  if (estado) estado.textContent = 'Plantilla cargada';
   caja.scrollIntoView({ behavior: 'smooth', block: 'center' });
   caja.focus();
 }
