@@ -959,23 +959,45 @@ if (btnDocGenerarPreguntas) {
     }
 
     const mensajes = await cargarMensajesParaEstudiante(correo);
-    if (listaMensajesEstudiante) {
-      if (!mensajes || mensajes.length === 0) {
-        listaMensajesEstudiante.textContent = 'No tienes mensajes del profesor por el momento.';
-      } else {
-        listaMensajesEstudiante.innerHTML = mensajes
-          .map(
-            (msg) => `
-              <div style="padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 8px;">
-                <div style="font-size: 0.82rem; opacity: 0.75; margin-bottom: 4px;">
-                  <strong>${msg.remitente || 'Profesor'}</strong>${msg.fecha ? ` · ${msg.fecha}` : ''}
-                </div>
-                <div>${msg.mensaje}</div>
-              </div>`
-          )
-          .join('');
-      }
-    }
+    const listaMensajesEsquina = document.querySelector('#listaMensajesEsquina');
+const badgeAvisosEsquina = document.querySelector('#badgeAvisosEsquina');
+
+const totalMensajes = Array.isArray(mensajes) ? mensajes.length : 0;
+const htmlMensajes = totalMensajes === 0
+  ? 'No tienes mensajes del profesor por el momento.'
+  : mensajes
+      .map(
+        (msg) => `
+          <div style="padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; margin-bottom: 8px;">
+            <div style="font-size: 0.82rem; opacity: 0.75; margin-bottom: 4px;">
+              <strong>${msg.remitente || 'Profesor'}</strong>${msg.fecha ? ` · ${msg.fecha}` : ''}
+            </div>
+            <div>${msg.mensaje}</div>
+          </div>
+        `
+      )
+      .join('');
+
+if (listaMensajesEstudiante) {
+  if (totalMensajes === 0) {
+    listaMensajesEstudiante.textContent = htmlMensajes;
+  } else {
+    listaMensajesEstudiante.innerHTML = htmlMensajes;
+  }
+}
+
+if (listaMensajesEsquina) {
+  if (totalMensajes === 0) {
+    listaMensajesEsquina.textContent = htmlMensajes;
+  } else {
+    listaMensajesEsquina.innerHTML = htmlMensajes;
+  }
+}
+
+if (badgeAvisosEsquina) {
+  const avisoVisible = document.querySelector('#avisoFaltantesEstudiante')?.style.display !== 'none' ? 1 : 0;
+  badgeAvisosEsquina.textContent = String(totalMensajes + avisoVisible);
+}
   }
 
   async function refrescarPanelDocente(cursoId = null) {
