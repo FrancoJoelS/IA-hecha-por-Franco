@@ -114,10 +114,6 @@
               <a href="#mensajesEstudianteSection" class="nav-btn nav-item" data-section="mensajes" style="text-decoration: none; display: block;">
                 Mensajes
               </a>
-              <a href="#chatSection" class="nav-btn nav-item" data-section="tutoria" style="text-decoration: none; display: block;">
-                Tutoría
-              </a>
-             
               <a href="#sharedDownloadsBox" class="nav-btn nav-item" data-section="descargas" style="text-decoration: none; display: block;">
                 Descargas
               </a>
@@ -156,10 +152,10 @@
         </aside>
 
         <main class="content-area">
-         <div class="banner-simple" style="padding-right: 190px;">
-  <h1 id="bannerGreeting" style="font-size: 1.45rem; margin-bottom: 4px;">Hola, JOEL FRANCO</h1>
-  <p id="roleHint" style="font-size: 0.95rem; opacity: 0.95; margin: 0;">Bienvenido</p>
-</div>
+          <div class="banner-simple" style="padding-right: 190px;">
+            <h1 id="bannerGreeting" style="font-size: 1.45rem; margin-bottom: 4px;">Hola, JOEL FRANCO</h1>
+            <p id="roleHint" style="font-size: 0.95rem; opacity: 0.95; margin: 0;">Bienvenido</p>
+          </div>
 
           <!-- VISTA ESTUDIANTE -->
           <section id="vistaEstudiantePanel">
@@ -218,20 +214,20 @@
           </section>
 
           <!-- VISTA DOCENTE -->
-           
           <section id="vistaDocentePanel" style="display: none;">
-          <div id="panelDocenteRapido" style="display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0;">
-  <button type="button" id="btnDocGenerarExamen" class="btn-doc">
-    📝 Generar examen
-  </button>
-  <button type="button" id="btnDocRevisarExamen" class="btn-doc">
-    ✅ Revisar examen
-  </button>
-  <button type="button" id="btnDocGenerarPreguntas" class="btn-doc">
-    ❓ Generar preguntas
-  </button>
-  <input id="docFileInput" type="file" accept=".pdf,.docx,.txt,image/*" hidden />
-  </div>
+            <div id="panelDocenteRapido" style="display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0;">
+              <button type="button" id="btnDocGenerarExamen" class="btn-doc">
+                📝 Generar examen
+              </button>
+              <button type="button" id="btnDocRevisarExamen" class="btn-doc">
+                ✅ Revisar examen
+              </button>
+              <button type="button" id="btnDocGenerarPreguntas" class="btn-doc">
+                ❓ Generar preguntas
+              </button>
+              <input id="docFileInput" type="file" accept=".pdf,.docx,.txt,image/*" hidden />
+            </div>
+
             <div id="docenteResumenSection" class="card-simple">
               <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px;">
                 <h3 style="margin: 0;">Resumen del Curso</h3>
@@ -306,23 +302,23 @@
                 </div>
               </div>
             </div>
-          </section>
 
-          <!-- TUTORÍA Y ASISTENTE IA -->
-          <section id="chatSection" class="card-simple">
-            <h3 style="margin-top: 0;">Tutoría Académica IA</h3>
-            <div style="display: flex; flex-direction: column; gap: 10px;">
-              <textarea
-                id="promptInput"
-                rows="3"
-                placeholder="Escribe tu consulta académica, pide un resumen o genera preguntas..."
-              ></textarea>
-              <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                <button id="sendBtn" type="button">Enviar consulta</button>
-                <span id="chatStatus" class="estado"></span>
+            <!-- TUTORÍA Y ASISTENTE IA (SOLO DOCENTE) -->
+            <section id="chatSection" class="card-simple">
+              <h3 style="margin-top: 0;">Tutoría Académica IA</h3>
+              <div style="display: flex; flex-direction: column; gap: 10px;">
+                <textarea
+                  id="promptInput"
+                  rows="3"
+                  placeholder="Escribe tu consulta académica, pide un resumen o genera preguntas..."
+                ></textarea>
+                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                  <button id="sendBtn" type="button">Enviar consulta</button>
+                  <span id="chatStatus" class="estado"></span>
+                </div>
+                <div id="chatOutput" class="estado" style="white-space: pre-wrap; margin-top: 6px;"></div>
               </div>
-              <div id="chatOutput" class="estado" style="white-space: pre-wrap; margin-top: 6px;"></div>
-            </div>
+            </section>
           </section>
 
           <!-- DESCARGAS COMPARTIDAS -->
