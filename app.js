@@ -750,7 +750,10 @@ document.addEventListener('DOMContentLoaded', () => {
   if (menuDocente) menuDocente.style.display = esDocente ? 'block' : 'none';
   if (vistaEstudiantePanel) vistaEstudiantePanel.style.display = esDocente ? 'none' : 'block';
   if (vistaDocentePanel) vistaDocentePanel.style.display = esDocente ? 'block' : 'none';
-
+  const avisosEsquinaDerecha = document.querySelector('#avisosEsquinaDerecha');
+  if (avisosEsquinaDerecha) {
+    avisosEsquinaDerecha.style.display = esDocente ? 'none' : 'block';
+  }
   if (roleHint) {
     roleHint.textContent = 'Bienvenido';
   }
